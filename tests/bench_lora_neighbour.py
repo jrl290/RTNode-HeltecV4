@@ -16,7 +16,8 @@ one RNode:
 
     ../.venv/bin/python tests/bench_lora_neighbour.py --node-log <serial log>
 
-PASS: RTNode repeats none of them (the destination heard them directly).
+PASS: RTNode repeats none of them (the destination heard them directly), and
+does not ask the network for a path to the link it overheard.
 """
 import argparse
 import hashlib
@@ -147,12 +148,20 @@ def main():
         if repeats:
             failures.append("RTNode repeated a link request between direct neighbours")
 
-        # 3. A packet on that link.
+        # 3. A packet on that link. RTNode doesn't carry the link, so it should
+        # neither repeat the packet nor ask for a path to the link id (a path
+        # request names the destination it asks for in its payload).
         on_link = bytes([flags(DATA, LINK), 0]) + link_id + b"\x00" + os.urandom(48)
+        since = time.time()
         repeats = send_and_listen(ks, on_link, args.listen_s)
-        print(f"3. packet on link {link_id.hex()[:8]}: RTNode sent it again {len(repeats)} time(s)", flush=True)
+        asks = [data for data, _rssi, t in ks.received_packets
+                if t >= since and link_id in data[2:] and data[2:] != on_link[2:]]
+        print(f"3. packet on link {link_id.hex()[:8]}: RTNode sent it again {len(repeats)} time(s), "
+              f"asked for a path to the link {len(asks)} time(s)", flush=True)
         if repeats:
             failures.append("RTNode repeated link traffic between direct neighbours")
+        if asks:
+            failures.append("RTNode asked for a path to a link it overheard")
     finally:
         ks.stop()
 

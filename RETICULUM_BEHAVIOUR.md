@@ -123,6 +123,12 @@ double the airtime of every announce on LoRa.
   believes the destination is in range. If the node's path to that
   destination leads back out of the same interface, the two are in range of
   each other and the node does not relay the packet.
+- **A packet addressed to a link this node does not carry** is not relayed,
+  and the node does not ask the network for a path to it. A link is never
+  announced, so no path request for one can be answered. On LoRa a node hears
+  the links of other nodes in range all the time; asking for a path after each
+  of their packets put about a second of path request on the air for every
+  one of them.
 - **A packet travelling a link back towards its initiator** is relayed only
   when its hop count equals exactly the hop count recorded for that direction
   of the link.

@@ -2054,10 +2054,13 @@ static uint32_t ingress_dropped = 0;
 #ifdef FIREWALL_MODE
 						// No path to destination. Link_ids are handled by the
 						// link transport section below — only request a path
-						// for locally-originated packets to unknown destinations.
+						// for locally-originated packets to unknown destinations,
+						// and never for a link, carried here or not
+						// (RETICULUM_BEHAVIOUR.md §3).
 						{
 							bool from_backbone = is_backbone_interface(packet.receiving_interface());
-							if (!from_backbone && _link_table.find(packet.destination_hash()) == _link_table.end()) {
+							if (!from_backbone && packet.destination_type() != Type::Destination::LINK
+								&& _link_table.find(packet.destination_hash()) == _link_table.end()) {
 								WLOG(packet, "TO: " + short_hash(packet.destination_hash()) + " (" + dest_zone(packet.destination_hash()) + ") - NO-PATH next-hop, requesting");
 								request_path(packet.destination_hash(), packet.receiving_interface());
 							}
@@ -2208,8 +2211,13 @@ static uint32_t ingress_dropped = 0;
 						else if (!entry) {
 							// Only request path if the destination is not a link_id
 							// (link data packets are handled by link transport below,
-							// not by standard transport path lookup).
-							if (_link_table.find(packet.destination_hash()) == _link_table.end()) {
+							// not by standard transport path lookup). That holds for
+							// links this node doesn't carry too: no one announces a
+							// link, so no path request for one is ever answered. On
+							// LoRa the node overhears other nodes' links, and asked
+							// for a path after every packet (RETICULUM_BEHAVIOUR.md §3).
+							if (packet.destination_type() != Type::Destination::LINK
+								&& _link_table.find(packet.destination_hash()) == _link_table.end()) {
 								WLOG(packet, "TO: " + short_hash(packet.destination_hash()) + " (" + dest_zone(packet.destination_hash()) + ") - NO-PATH requesting");
 								request_path(packet.destination_hash(), packet.receiving_interface());
 							}
