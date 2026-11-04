@@ -3005,7 +3005,11 @@ void tx_queue_handler() {
               bool should_flush = !lora_limit_rate && !lora_guard_rate;
               if (should_flush) { flush_queue(); } else { pop_queue(); }
               #endif
-              cw_wait_passed = 0; csma_cw = -1; difs_wait_start = -1; }
+              // cw_wait_start is reset too. Left at this send's time, the next
+              // packet's contention window counted from here, was already over
+              // once DIFS passed, and the node sent with no random wait, at the
+              // same moment as any other node waiting for the channel.
+              cw_wait_passed = 0; csma_cw = -1; difs_wait_start = -1; cw_wait_start = -1; }
           }
         }
       }
