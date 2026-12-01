@@ -67,6 +67,12 @@ namespace RNS {
 		// CBA Virtual override method for custom interface to send outgoing data
 		virtual void send_outgoing(const Bytes& data) = 0;
 
+		// A proof, which Transport gives this way so that an interface that
+		// queues its sends can put it ahead of the packets waiting
+		// (RETICULUM_BEHAVIOUR.md §8). An interface without a queue sends it
+		// as any other packet.
+		virtual void send_outgoing_first(const Bytes& data) { send_outgoing(data); }
+
 		// Whether this interface can currently deliver packets.
 		// Default true; TCP interfaces override to check client count.
 		virtual bool isConnected() const { return true; }
@@ -195,6 +201,7 @@ namespace RNS {
 
 	protected:
 		inline void send_outgoing(const Bytes& data) { assert(_impl); _impl->send_outgoing(data); }
+		inline void send_outgoing_first(const Bytes& data) { assert(_impl); _impl->send_outgoing_first(data); }
 	public:
 		//inline void handle_incoming(const Bytes& data) { assert(_impl); _impl->handle_incoming(data); }
 		// Public method to handle data coming in on interface and pass on to impl

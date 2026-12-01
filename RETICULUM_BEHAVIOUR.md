@@ -238,3 +238,25 @@ cap alone: the firewall protects LAN-side devices from the backbone, never
 from each other.
 
 Under heap pressure the node empties every announce queue.
+
+## 8. Proofs go first on LoRa
+
+James, 2026-12-01 ("Confirmations first"). A proof (a packet's, a link's, a
+resource's) goes on the air ahead of the data packets waiting in the radio's
+queue, never ahead of a packet already on the air. Its sender is waiting on
+it: one that waits behind data past the sender's wait makes the sender send
+again, on a channel that is already full.
+
+On the staging R8 and a T-Deck beside it, with the R8 relaying stock LXMF
+senders from TCP, a proof for a packet the T-Deck sent waited 24 s in the
+R8's queue behind three larger packets (a 491-byte packet takes about 4 s on
+the air at SF10 and 125 kHz), past the T-Deck's wait; the copy went again
+through RFed. Before the random wait was restored on the R8 the T-Deck's
+own proofs waited a median of 61 s, and the senders gave up on messages the
+T-Deck had taken.
+
+Transport::transmit reads the packet type before IFAC masks the header and
+hands a proof to the interface's `send_outgoing_first`; RTNode's LoRa
+interface keeps up to four in slots of their own, which the radio takes from
+first. A proof too long for a slot, or with every slot taken, goes in its turn.
+An interface without a queue sends a proof as any other packet.

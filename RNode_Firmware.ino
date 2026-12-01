@@ -95,6 +95,23 @@ uint8_t packet_queue[CONFIG_QUEUE_SIZE];
 
 volatile uint8_t queue_height = 0;
 volatile uint16_t queued_bytes = 0;
+
+// Proofs go ahead of the data waiting to go on the air (James, 2026-12-01,
+// "Confirmations first"; RETICULUM_BEHAVIOUR.md §8). A proof answers a packet
+// its sender is waiting on; one that waits behind data past the sender's wait
+// makes the sender send again, on a channel that is already full. They wait in
+// these few slots, which the radio takes from first, never ahead of a packet
+// already on the air. They can't jump the data queue itself: its ring frees
+// its oldest bytes first, so a packet can't leave it out of turn. queue_height
+// counts them too.
+static const uint8_t PROOF_QUEUE_MAX = 4;
+// A packet proof with its signature, a link's proof with its key and
+// signalling, with both headers and an IFAC: under 160 bytes.
+static const uint16_t PROOF_MAX_LENGTH = 160;
+static uint8_t proof_queue[PROOF_QUEUE_MAX][PROOF_MAX_LENGTH];
+static uint16_t proof_lengths[PROOF_QUEUE_MAX];
+static uint8_t proof_head = 0;
+static uint8_t proof_count = 0;
 volatile uint16_t queue_cursor = 0;
 volatile uint16_t current_packet_start = 0;
 volatile bool serial_buffering = false;
@@ -207,6 +224,24 @@ protected:
         res::note_lora_queued(queue_height);
     }
     // Perform post-send housekeeping
+    InterfaceImpl::handle_outgoing(data);
+  }
+	// A proof (RETICULUM_BEHAVIOUR.md §8): into its own slots, which the radio
+	// takes from first. One too long for a slot, or with every slot taken,
+	// goes in its turn as before.
+	virtual void send_outgoing_first(const RNS::Bytes& data) {
+    if (data.size() < MIN_L || data.size() > PROOF_MAX_LENGTH || proof_count >= PROOF_QUEUE_MAX ||
+        queue_height >= CONFIG_QUEUE_MAX_LENGTH) {
+      send_outgoing(data);
+      return;
+    }
+    uint8_t slot = (proof_head + proof_count) % PROOF_QUEUE_MAX;
+    memcpy(proof_queue[slot], data.data(), data.size());
+    proof_lengths[slot] = data.size();
+    proof_count++;
+    queue_height++;
+    VERBOSEF("[LoRa] TX %u bytes, a proof, ahead of %u waiting", data.size(), (unsigned)(queue_height - proof_count));
+    res::note_lora_queued(queue_height);
     InterfaceImpl::handle_outgoing(data);
   }
 };
@@ -1982,17 +2017,28 @@ void lora_tx_start_frame() {
   LoRa->startTransmit();
 }
 
-// Pops one packet off the queue into tbuf and starts sending it.
+// Pops one packet into tbuf and starts sending it: a proof waiting first
+// (RETICULUM_BEHAVIOUR.md §8), else the oldest packet in the queue.
 void lora_tx_start_queued() {
-  if (fifo16_isempty(&packet_starts)) { return; }
-  uint16_t start = fifo16_pop(&packet_starts);
-  uint16_t length = fifo16_pop(&packet_lengths);
-  queue_height -= 1;
-  queued_bytes -= length;
-  if (length < MIN_L || length > MTU || !radio_online) { return; }
+  uint16_t length;
+  if (proof_count > 0) {
+    length = proof_lengths[proof_head];
+    memcpy(tbuf, proof_queue[proof_head], length);
+    proof_head = (proof_head + 1) % PROOF_QUEUE_MAX;
+    proof_count--;
+    queue_height -= 1;
+    if (!radio_online) { return; }
+  } else {
+    if (fifo16_isempty(&packet_starts)) { return; }
+    uint16_t start = fifo16_pop(&packet_starts);
+    length = fifo16_pop(&packet_lengths);
+    queue_height -= 1;
+    queued_bytes -= length;
+    if (length < MIN_L || length > MTU || !radio_online) { return; }
 
-  for (uint16_t i = 0; i < length; i++) {
-    tbuf[i] = packet_queue[(start + i) % CONFIG_QUEUE_SIZE];
+    for (uint16_t i = 0; i < length; i++) {
+      tbuf[i] = packet_queue[(start + i) % CONFIG_QUEUE_SIZE];
+    }
   }
   VERBOSEF("[LoRa] TXSTART %u bytes", length);
   lora_tx_job.active = true;

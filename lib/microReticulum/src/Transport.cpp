@@ -998,6 +998,10 @@ static uint32_t ingress_dropped = 0;
 			DEBUG("Error while executing transmit packet callback. The contained exception was: " + std::string(e.what()));
 		}
 	}
+	// A proof goes ahead of the packets waiting on an interface that queues
+	// them (RETICULUM_BEHAVIOUR.md §8): its sender is waiting on it. The type
+	// is read here, before IFAC masks the header.
+	bool proof = raw.size() > 0 && (raw[0] & 0x03) == Type::Packet::PROOF;
 	try {
 		//if hasattr(interface, "ifac_identity") and interface.ifac_identity != None:
 		if (interface.ifac_identity()) {
@@ -1042,10 +1046,12 @@ static uint32_t ingress_dropped = 0;
 			}
 
 			// Send it
-			interface.send_outgoing(masked_raw);
+			if (proof) interface.send_outgoing_first(masked_raw);
+			else interface.send_outgoing(masked_raw);
 		}
 		else {
-			interface.send_outgoing(raw);
+			if (proof) interface.send_outgoing_first(raw);
+			else interface.send_outgoing(raw);
 		}
 	}
 	catch (std::exception& e) {
