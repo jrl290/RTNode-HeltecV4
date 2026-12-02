@@ -2568,10 +2568,8 @@ void serial_callback(uint8_t sbyte) {
         }
 
         if (sbyte == 0x00) {
-          for (uint8_t i = 0; i<33; i++) {
-            if (i<frame_len && i<32) { eeprom_update(config_addr(ADDR_CONF_PSK+i), cmdbuf[i]); }
-            else                     { eeprom_update(config_addr(ADDR_CONF_PSK+i), 0x00); }
-          }
+          wifi_psk_save((const char*)cmdbuf, strnlen((const char*)cmdbuf, frame_len));
+          EEPROM.commit();
         }
       #endif
     } else if (command == CMD_WIFI_IP) {

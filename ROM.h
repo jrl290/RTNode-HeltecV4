@@ -58,6 +58,19 @@
   #define ADDR_CONF_PSK  0x21
   #define ADDR_CONF_IP   0x42
   #define ADDR_CONF_NM   0x46
+
+  // A WiFi password can be up to 63 characters. The first 32 stay at
+  // ADDR_CONF_PSK, so the layout is unchanged and older firmware and
+  // rnodeconf still find them there. Characters 33 to 63 are kept at
+  // ADDR_CONF_PSK_EXT, past the end of RTNode's other settings, and are
+  // read only while the old field's last byte (ADDR_CONF_PSK_MORE) holds
+  // WIFI_PSK_CONTINUES. Every older way of saving a password writes 0x00
+  // there, so characters left from a longer password are never added to
+  // one saved that way. Remote.h reads and writes the password.
+  #define WIFI_PSK_MAX_LEN   63
+  #define WIFI_PSK_CONTINUES 0x73
+  #define ADDR_CONF_PSK_MORE 0x41
+  #define ADDR_CONF_PSK_EXT  0x240
   //////////////////////////////////
 
 #endif

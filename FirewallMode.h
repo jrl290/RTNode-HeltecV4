@@ -63,7 +63,8 @@
 // These are after the existing WiFi SSID/PSK/IP/NM fields.
 // Existing layout:
 //   0x00-0x20: SSID (33 bytes)
-//   0x21-0x41: PSK (33 bytes)
+//   0x21-0x41: PSK (33 bytes: the first 32 characters, then whether the
+//              password continues at 0x240, see ROM.h)
 //   0x42-0x45: IP (4 bytes)
 //   0x46-0x49: NM (4 bytes)
 // Our additions (config_addr space, 0x4A onwards):
@@ -115,7 +116,9 @@
 #define ADDR_CONF_BSLOT_EN(slot)   (ADDR_CONF_BSLOT_BASE + ((slot) - 1) * FIREWALL_BACKBONE_SLOT_BYTES)
 #define ADDR_CONF_BSLOT_HOST(slot) (ADDR_CONF_BSLOT_EN(slot) + 1)
 #define ADDR_CONF_BSLOT_PORT(slot) (ADDR_CONF_BSLOT_HOST(slot) + FIREWALL_BACKBONE_HOST_LEN)
-// Total: 0x23F (575 bytes — still within the extended CONFIG area used on ESP32)
+// 0x240-0x25F: characters 33-63 of the WiFi password (ADDR_CONF_PSK_EXT, ROM.h)
+// Total: 0x25F (608 bytes — still within the extended CONFIG area used on ESP32,
+// which ends at EEPROM_OFFSET, 0x338)
 
 #define FIREWALL_ENABLE_BYTE 0x73
 #define FIREWALL_APP_MARKER0 0x52

@@ -50,7 +50,30 @@ bool wifi_init_ran = false;
 bool wifi_initialized = false;
 
 char wr_ssid[33];
-char wr_psk[33];
+char wr_psk[WIFI_PSK_MAX_LEN+1];
+
+// Where the WiFi password's characters are kept is described in ROM.h.
+// wifi_psk_load fills psk, which must hold WIFI_PSK_MAX_LEN+1 bytes.
+void wifi_psk_load(char *psk) {
+  memset(psk, 0x00, WIFI_PSK_MAX_LEN+1);
+  uint8_t len = (EEPROM.read(config_addr(ADDR_CONF_PSK_MORE)) == WIFI_PSK_CONTINUES) ? WIFI_PSK_MAX_LEN : 32;
+  for (uint8_t i = 0; i < len; i++) {
+    int addr = (i < 32) ? ADDR_CONF_PSK+i : ADDR_CONF_PSK_EXT+i-32;
+    uint8_t c = EEPROM.read(config_addr(addr));
+    if (c == 0x00 || c == 0xFF) { break; }
+    psk[i] = c;
+  }
+}
+
+// Writes the first len characters of psk (at most WIFI_PSK_MAX_LEN) to
+// EEPROM's buffer, and clears what a longer password left. The caller
+// commits.
+void wifi_psk_save(const char *psk, size_t len) {
+  if (len > WIFI_PSK_MAX_LEN) { len = WIFI_PSK_MAX_LEN; }
+  for (uint8_t i = 0; i < 32; i++) { EEPROM.write(config_addr(ADDR_CONF_PSK+i), (i < len) ? psk[i] : 0x00); }
+  EEPROM.write(config_addr(ADDR_CONF_PSK_MORE), (len > 32) ? WIFI_PSK_CONTINUES : 0x00);
+  for (uint8_t i = 32; i < 64; i++) { EEPROM.write(config_addr(ADDR_CONF_PSK_EXT+i-32), (i < len) ? psk[i] : 0x00); }
+}
 
 extern void host_disconnected();
 
@@ -157,9 +180,9 @@ void wifi_remote_init() {
   WiFi.mode(WIFI_MODE_NULL);
   WiFi.setHostname(wr_hostname);
 
-  wr_ssid[32] = 0x00; wr_psk[32] = 0x00;
+  wr_ssid[32] = 0x00;
   for (uint8_t i = 0; i < 32; i++) { wr_ssid[i] = EEPROM.read(config_addr(ADDR_CONF_SSID+i)); if (wr_ssid[i] == 0xFF) { wr_ssid[i] = 0x00; } }
-  for (uint8_t i = 0; i < 32; i++) { wr_psk[i]  = EEPROM.read(config_addr(ADDR_CONF_PSK+i));  if (wr_psk[i]  == 0xFF) { wr_psk[i]  = 0x00; } }
+  wifi_psk_load(wr_psk);
   wr_channel = EEPROM.read(eeprom_addr(ADDR_CONF_WCHN)); if (wr_channel < 1 || wr_channel > 14) { wr_channel = WR_CHANNEL_DEFAULT; }
   wifi_remote_start();
   wifi_init_ran = true;
