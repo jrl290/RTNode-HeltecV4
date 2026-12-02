@@ -118,6 +118,24 @@ static uint8_t config_default_display_rotation() {
 
 // ─── HTML Page Generation ────────────────────────────────────────────────────
 
+// A setting's text for a value='...' in the form. A WiFi name, password or
+// other setting with an apostrophe would otherwise end the value there, and
+// saving the page again would store only the part before it.
+static String html_attr(const char *s) {
+    String out;
+    for (; *s; s++) {
+        switch (*s) {
+            case '&':  out += F("&amp;");  break;
+            case '\'': out += F("&#39;");  break;
+            case '"':  out += F("&quot;"); break;
+            case '<':  out += F("&lt;");   break;
+            case '>':  out += F("&gt;");   break;
+            default:   out += *s;
+        }
+    }
+    return out;
+}
+
 static void config_send_html() {
     // Read current values from EEPROM/globals for pre-population
     char cur_ssid[33] = "";
@@ -257,7 +275,7 @@ static void config_send_html() {
         "<label>Name</label>"
         "<input name='node_name' maxlength='32' placeholder='e.g. My RNode' value='"
     );
-    html += String(firewall_state.node_name);
+    html += html_attr(firewall_state.node_name);
     html += F("'>");
 
     html += F("<h2>&#x1f4f6; IP Network</h2>");
@@ -297,13 +315,13 @@ static void config_send_html() {
         "<label>SSID</label>"
         "<input name='ssid' maxlength='32' placeholder='Your WiFi network' value='"
     );
-    html += String(cur_ssid);
+    html += html_attr(cur_ssid);
     html += F(
         "'>"
         "<label>Password</label>"
         "<input name='psk' type='password' maxlength='63' placeholder='WiFi password' value='"
     );
-    html += String(cur_psk);
+    html += html_attr(cur_psk);
     html += F("'>");
 
     // ── TCP Backbone Section ──
@@ -329,7 +347,7 @@ static void config_send_html() {
 
         html += F("<label>Host</label><input name='");
         html += String("bb") + String((int)slot) + F("_host' maxlength='63' placeholder='e.g. rns.example.net' value='");
-        html += String(firewall_state.backbones[slot].host);
+        html += html_attr(firewall_state.backbones[slot].host);
         html += F("'>");
 
         html += F("<label>Port</label><input name='");
@@ -383,7 +401,7 @@ static void config_send_html() {
         "Allowed: lowercase letters, digits and hyphens; first/last char must be alphanumeric.</p>"
         "<input name='mdns_name' maxlength='32' placeholder='rtnode' value='"
     );
-    html += String(firewall_state.mdns_hostname);
+    html += html_attr(firewall_state.mdns_hostname);
     html += F("'>");
 
 #ifdef RTNODE_BLE
@@ -553,12 +571,12 @@ static void config_send_html() {
 
     html += F("<label>Network Name</label>");
     html += F("<input name='ifac_name' maxlength='32' placeholder='e.g. MyNetwork' value='");
-    html += String(firewall_state.ifac_netname);
+    html += html_attr(firewall_state.ifac_netname);
     html += F("'>");
 
     html += F("<label>Passphrase</label>");
     html += F("<input name='ifac_pass' type='password' maxlength='32' placeholder='Shared secret' value='");
-    html += String(firewall_state.ifac_passphrase);
+    html += html_attr(firewall_state.ifac_passphrase);
     html += F("'>");
 
     // ── Device Advertisement Section ──
