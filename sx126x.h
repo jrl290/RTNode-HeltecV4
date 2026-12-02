@@ -113,6 +113,14 @@ public:
   // reports it once. Firewall builds route TxDone to DIO1 for this.
   int startTransmit();
   bool takeTxDone();
+
+  // Channel activity detection right before a send (RETICULUM_BEHAVIOUR.md
+  // §9): startCad() leaves receive and listens for LoRa symbols for a few
+  // symbol times; pollDio0() sees CadDone, and takeCadResult() reports it
+  // once: -1 still listening, 0 nothing heard, 1 a transmission heard. The
+  // radio is in standby afterwards either way.
+  void startCad();
+  int takeCadResult();
 #endif
 
 private:  uint8_t readRegister(uint16_t address);
@@ -152,6 +160,8 @@ private:
   volatile bool _dio0_risen;
 #if defined(FIREWALL_MODE)
   bool _tx_done;
+  bool _cad_done;
+  bool _cad_detected;
 #endif
   void (*_onReceive)(int);
 };

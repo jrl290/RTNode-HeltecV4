@@ -260,3 +260,31 @@ hands a proof to the interface's `send_outgoing_first`; RTNode's LoRa
 interface keeps up to four in slots of their own, which the radio takes from
 first. A proof too long for a slot, or with every slot taken, goes in its turn.
 An interface without a queue sends a proof as any other packet.
+
+## 9. A channel activity check right before each send on LoRa
+
+James, 2026-12-01 ("Yes, try it"). Before a packet goes on the air, once the
+wait for the channel (DIFS and the random wait) has passed, the SX1262 runs
+its channel activity detection (CAD) for a few symbol times, and the packet
+goes only if it heard no LoRa transmission. If it heard one, the radio goes
+back to listening and the queue waits for the channel again, with a new
+random wait, and checks again before the next try.
+
+Why: the wait's own check (medium_free) hears another radio's packet only
+from its preamble. A radio that was sending, or had just turned back to
+listening, when another packet began takes the channel as free for the rest
+of that packet and sends over it. CAD hears LoRa symbols mid-packet too, and
+only LoRa: unlike RNode firmware's interference avoidance (on by default
+upstream, off in RTNode's node mode), it isn't stopped by other radio noise
+on the band.
+
+What it can't do: hear a transmission that starts in the same instant as its
+own. Two radios that both draw the same slot of the random wait still
+collide; the random wait is what makes that rare.
+
+Thresholds: as recommended for 125 kHz in Semtech's CAD application note
+(two symbols below SF9 and four from SF9, a detection peak rising with the
+spreading factor, a minimum of 10). A check that gives no result within
+500 ms counts as having heard something. Each check that hears a
+transmission logs `[LoRa] TX BLOCKED: CAD heard a transmission under way`.
+Other radios than the SX1262 send as before.

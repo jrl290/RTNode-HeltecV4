@@ -2002,6 +2002,24 @@ LoraTxJob lora_tx_job = {};
 
 bool lora_tx_busy() { return lora_tx_job.active; }
 
+// Channel activity detection right before each send (James, 2026-12-01: "Yes,
+// try it"; RETICULUM_BEHAVIOUR.md §9). medium_free() hears a packet only from
+// its preamble, so a radio that was sending, or had just turned back to
+// listening, when another packet began takes the channel as free for the rest
+// of it. The SX1262's CAD hears LoRa symbols mid-packet too, in a few symbol
+// times. Only for the SX1262; other radios send as before.
+#if MODEM == SX1262
+static bool cad_running = false;
+static uint32_t cad_started_ms = 0;
+static uint32_t cad_clear = 0;
+static uint32_t cad_heard = 0;
+// A CadDone that never comes: the check counts as hearing something.
+static const uint32_t CAD_WAIT_MS = 500;
+bool lora_cad_running() { return cad_running; }
+#else
+bool lora_cad_running() { return false; }
+#endif
+
 // Writes the next frame (header plus up to 254 payload bytes, as transmit()
 // splits) and puts it on air.
 void lora_tx_start_frame() {
@@ -2018,8 +2036,9 @@ void lora_tx_start_frame() {
 }
 
 // Pops one packet into tbuf and starts sending it: a proof waiting first
-// (RETICULUM_BEHAVIOUR.md §8), else the oldest packet in the queue.
-void lora_tx_start_queued() {
+// (RETICULUM_BEHAVIOUR.md §8), else the oldest packet in the queue. False when
+// nothing went on the air.
+bool lora_tx_start_queued() {
   uint16_t length;
   if (proof_count > 0) {
     length = proof_lengths[proof_head];
@@ -2027,14 +2046,14 @@ void lora_tx_start_queued() {
     proof_head = (proof_head + 1) % PROOF_QUEUE_MAX;
     proof_count--;
     queue_height -= 1;
-    if (!radio_online) { return; }
+    if (!radio_online) { return false; }
   } else {
-    if (fifo16_isempty(&packet_starts)) { return; }
+    if (fifo16_isempty(&packet_starts)) { return false; }
     uint16_t start = fifo16_pop(&packet_starts);
     length = fifo16_pop(&packet_lengths);
     queue_height -= 1;
     queued_bytes -= length;
-    if (length < MIN_L || length > MTU || !radio_online) { return; }
+    if (length < MIN_L || length > MTU || !radio_online) { return false; }
 
     for (uint16_t i = 0; i < length; i++) {
       tbuf[i] = packet_queue[(start + i) % CONFIG_QUEUE_SIZE];
@@ -2048,6 +2067,7 @@ void lora_tx_start_queued() {
   lora_tx_job.sent = 0;
   led_tx_on();
   lora_tx_start_frame();
+  return true;
 }
 
 // Called from loop() after pollDio0(): finishes a frame on TxDone.
@@ -2078,6 +2098,40 @@ void lora_tx_service() {
     hard_reset();
   }
 }
+#if MODEM == SX1262
+void lora_cad_start() {
+  cad_running = true;
+  cad_started_ms = millis();
+  LoRa->startCad();
+}
+
+// Called from loop() after pollDio0(): on the check's result the packet goes
+// on the air, or the queue waits for the channel again (DIFS and a new random
+// wait); the check runs again before the next try.
+void lora_cad_service() {
+  if (!cad_running) { return; }
+  int result = LoRa->takeCadResult();
+  if (result < 0) {
+    if (millis() - cad_started_ms < CAD_WAIT_MS) { return; }
+    WARNINGF("[LoRa] CAD gave no result in %lu ms; counted as heard", (unsigned long)CAD_WAIT_MS);
+    result = 1;
+  }
+  cad_running = false;
+  cw_wait_passed = 0; csma_cw = -1; difs_wait_start = -1; cw_wait_start = -1;
+  if (result == 0) {
+    cad_clear++;
+    if (!lora_tx_start_queued()) { lora_receive(); }
+  } else {
+    cad_heard++;
+    VERBOSEF("[LoRa] TX BLOCKED: CAD heard a transmission under way (%lu of %lu checks)",
+             (unsigned long)cad_heard, (unsigned long)(cad_heard + cad_clear));
+    lora_receive();
+  }
+}
+#else
+void lora_cad_service() {}
+#endif
+
 #endif
 
 void serial_callback(uint8_t sbyte) {
@@ -2770,8 +2824,9 @@ void update_modem_status() {
 void check_modem_status() {
   #ifdef FIREWALL_MODE
     // While our own frame is on air the RSSI and carrier readings are of
-    // that frame, and would poison the noise floor and channel statistics.
-    if (lora_tx_busy()) { return; }
+    // that frame, and would poison the noise floor and channel statistics;
+    // during the check before a send the radio isn't receiving.
+    if (lora_tx_busy() || lora_cad_running()) { return; }
   #endif
   if (millis()-last_status_update >= status_interval_ms) {
     update_modem_status();
@@ -3016,6 +3071,7 @@ static uint32_t _tx_blocked_last_log = 0;
 void tx_queue_handler() {
   #ifdef FIREWALL_MODE
     if (lora_tx_busy()) { return; }  // one frame on air at a time; TxDone ends it
+    if (lora_cad_running()) { return; }  // the check before a send decides
   #endif
   if (!airtime_lock && queue_height > 0) {
     if (csma_cw == -1) {
@@ -3046,7 +3102,14 @@ void tx_queue_handler() {
             if (cw_wait_passed < cw_wait_target) { return; }                      // Contention window wait time has not yet passed, continue waiting
             else {                                                                // Wait time has passed, flush the queue
               #ifdef FIREWALL_MODE
-                lora_tx_start_queued();  // one packet; CSMA runs again for the next
+                #if MODEM == SX1262
+                  // A last look at the channel (RETICULUM_BEHAVIOUR.md §9):
+                  // lora_cad_service() sends or waits again on its result.
+                  lora_cad_start();
+                  return;
+                #else
+                  lora_tx_start_queued();  // one packet; CSMA runs again for the next
+                #endif
               #else
               bool should_flush = !lora_limit_rate && !lora_guard_rate;
               if (should_flush) { flush_queue(); } else { pop_queue(); }
@@ -3274,6 +3337,7 @@ void loop() {
     LoRa->pollDio0();
     #ifdef FIREWALL_MODE
       lora_tx_service();
+      lora_cad_service();
     #endif
 
     #if MCU_VARIANT == MCU_ESP32

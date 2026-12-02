@@ -41,6 +41,7 @@
 #define OP_DIO3_TCXO_CTRL_6X        0x97
 #define OP_DIO2_RF_CTRL_6X          0x9D
 #define OP_CAD_PARAMS               0x88
+#define OP_SET_CAD_6X               0xC5
 #define OP_CALIBRATE_6X             0x89
 #define OP_RX_TX_FALLBACK_MODE_6X   0x93
 #define OP_REGULATOR_MODE_6X        0x96
@@ -53,6 +54,8 @@
 #define IRQ_HEADER_DET_MASK_6X      0x10
 #define IRQ_PREAMBLE_DET_MASK_6X    0x04
 #define IRQ_PAYLOAD_CRC_ERROR_MASK_6X 0x40
+#define IRQ_CAD_DONE_MASK_6X        0x80  // low byte of the IRQ status
+#define IRQ_CAD_DETECTED_MASK_6X    0x01  // high byte: 0x0100
 #define IRQ_ALL_MASK_6X             0b0100001111111111
 
 #define MODE_LONG_RANGE_MODE_6X     0x01
@@ -133,6 +136,8 @@ sx126x::sx126x() :
   _dio0_risen(false),
 #if defined(FIREWALL_MODE)
   _tx_done(false),
+  _cad_done(false),
+  _cad_detected(false),
 #endif
   _onReceive(NULL)
 { setTimeout(0); }
@@ -482,6 +487,28 @@ bool sx126x::takeTxDone() {
   _tx_done = false;
   return true;
 }
+
+// SetCadParams then SetCad, from standby (SX126x datasheet, 13.1.15 and
+// 13.4.7). Symbols and detection peak as recommended for 125 kHz in Semtech's
+// CAD application note (AN1200.48): two symbols below SF9 and four from SF9,
+// a peak rising with the spreading factor, a minimum of 10. CAD_ONLY: the
+// radio returns to standby when done.
+void sx126x::startCad() {
+  static const uint8_t peaks[] = {22, 22, 22, 23, 24, 25, 28};  // SF6..SF12
+  uint8_t sf = _sf < 6 ? 6 : (_sf > 12 ? 12 : _sf);
+  uint8_t params[7] = {(uint8_t)(sf >= 9 ? 0x02 : 0x01), peaks[sf - 6], 10, 0x00, 0x00, 0x00, 0x00};
+  standby();
+  executeOpcode(OP_CAD_PARAMS, params, 7);
+  _cad_done = false;
+  _cad_detected = false;
+  executeOpcode(OP_SET_CAD_6X, NULL, 0);
+}
+
+int sx126x::takeCadResult() {
+  if (!_cad_done) { return -1; }
+  _cad_done = false;
+  return _cad_detected ? 1 : 0;
+}
 #endif
 
 int sx126x::endPacket() {
@@ -688,7 +715,8 @@ void sx126x::onReceive(void(*callback)(int)){
     buf[1] = 0xFF;
     buf[2] = 0x00;  // Set dio0 masks
     #if defined(FIREWALL_MODE)
-      buf[3] = IRQ_RX_DONE_MASK_6X | IRQ_TX_DONE_MASK_6X; // TxDone drives event-driven TX
+      // TxDone drives event-driven TX, CadDone the check before each send.
+      buf[3] = IRQ_RX_DONE_MASK_6X | IRQ_TX_DONE_MASK_6X | IRQ_CAD_DONE_MASK_6X;
     #else
       buf[3] = IRQ_RX_DONE_MASK_6X; 
     #endif
@@ -953,6 +981,10 @@ void sx126x::pollDio0() {
         }
       #endif
       _tx_done = true;
+    }
+    if (buf[1] & IRQ_CAD_DONE_MASK_6X) {
+      _cad_detected = (buf[0] & IRQ_CAD_DETECTED_MASK_6X) != 0;
+      _cad_done = true;
     }
     if ((buf[1] & IRQ_RX_DONE_MASK_6X) == 0) { return; }
   #endif
