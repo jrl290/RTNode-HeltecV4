@@ -25,10 +25,10 @@
 #include "CoordinateInput.h"
 
 // ─── Node hash (cached in RTC by normal boot, read here without starting RNS) ─
-#define NODE_HASH_RTC_MAGIC  0x504B4841UL
+#define NODE_HASH_RTC_MAGIC  0x504B4842UL  // as RNode_Firmware.ino
 extern uint32_t rtc_node_hash_magic;
 extern char     rtc_node_hash_hex[33];
-extern char     rtc_probe_hash_hex[21];
+extern char     rtc_probe_hash_hex[33];
 
 #define RESET_REPORT_MAGIC    0x42525054UL
 #define RESET_REPORT_VERSION  1

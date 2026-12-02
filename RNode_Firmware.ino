@@ -358,10 +358,14 @@ RTC_NOINIT_ATTR uint32_t bootloop_first_boot_ms;
 // Node public hash — cached in RTC so the config portal can display it without
 // needing to start RNS.  Populated after the transport destination is created
 // on a normal boot; survives software reboots into the captive portal.
-#define NODE_HASH_RTC_MAGIC  0x504B4841UL  // "PKHA"
+// "PKHB" since v1.0.55, when the probe address grew from 20 characters to all
+// 32: a board updated without a power cut shows "after first normal boot"
+// until it has booted normally, never the old cut value. FirewallConfig.h has
+// the same value.
+#define NODE_HASH_RTC_MAGIC  0x504B4842UL  // "PKHB"
 RTC_NOINIT_ATTR uint32_t rtc_node_hash_magic;
 RTC_NOINIT_ATTR char     rtc_node_hash_hex[33];  // 32 hex chars + NUL
-RTC_NOINIT_ATTR char     rtc_probe_hash_hex[21]; // 20 hex chars + NUL
+RTC_NOINIT_ATTR char     rtc_probe_hash_hex[33]; // 32 hex chars + NUL (issue #53)
 
 RTC_NOINIT_ATTR ResetReport reset_report;
 
@@ -1391,9 +1395,10 @@ void setup() {
         RNS::Bytes probe_hash = RNS::Destination::hash(RNS::Transport::identity(), "rnstransport", "probe");
         std::string ph = probe_hash.toHex();
         size_t ph_len = ph.length();
-        if (ph_len > 20) ph_len = 20;
+        if (ph_len > 32) ph_len = 32;
         memcpy(rtc_probe_hash_hex, ph.c_str(), ph_len);
         rtc_probe_hash_hex[ph_len] = '\0';
+        VERBOSEF("[RTNode] setup page probe destination: %s", rtc_probe_hash_hex);
       }
 
       // Initialise the Reticulum interface-discovery announcer. Per the
