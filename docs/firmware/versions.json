@@ -1,5 +1,18 @@
 [
   {
+    "tag": "v1.0.56",
+    "name": "v1.0.56 \u2014 Stamps for Reticulum 1.6.2: the node stamps its own path requests and announces, and the web flasher gives a board its announce stamps in seconds; rnprobe answers only when its switch on the setup page is on",
+    "stability": "beta",
+    "prerelease": false,
+    "published_at": "2026-12-07T00:00:00Z",
+    "assets": [
+      "rtnode_heltec_v4.bin",
+      "rtnode_heltec_v4_merged.bin",
+      "rtnode_heltec_v4_r8.bin",
+      "rtnode_heltec_v4_r8_merged.bin"
+    ]
+  },
+  {
     "tag": "v1.0.55",
     "name": "v1.0.55 \u2014 LoRa channel sharing: a random wait and a channel check before every send, proofs first, no path requests for overheard links; a link request asking for an unsupported encryption mode no longer restarts the node; the setup page shows the probe address in full and keeps names and passwords that have an apostrophe; WiFi passwords of up to 63 characters work",
     "stability": "beta",
