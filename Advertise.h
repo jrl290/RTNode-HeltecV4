@@ -15,7 +15,9 @@
 //
 //  where info_dict contains the documented byte-id fields (interface type,
 //  transport ID, latitude/longitude/height, LoRa parameters, etc.) and stamp
-//  is an LXMF proof-of-work over a SHA-256/HKDF-SHA256 workblock.
+//  is an LXMF proof-of-work over a SHA-256/HKDF-SHA256 workblock. Once the
+//  destination's announce stamp for Reticulum 1.6 is found, Destination adds
+//  its 18-byte extension after that (RETICULUM_BEHAVIOUR.md §10.3).
 // ─────────────────────────────────────────────────────────────────────────────
 #ifndef ADVERTISE_H
 #define ADVERTISE_H
@@ -461,6 +463,14 @@ static void advertise_send(const RNS::Bytes& packed, const RNS::Bytes& stamp) {
     advertise_next_run_ms    = millis() + advertise_announce_interval_ms;
 }
 
+// Runs when the announce stamp is found (RETICULUM_BEHAVIOUR.md §10.3). If
+// an advert has gone out it goes again at once, now stamped; otherwise the
+// first one carries the stamp.
+static void advertise_announce_again() {
+    if (advertise_first_announce || adv_stamp.phase != ADV_PHASE_IDLE) return;
+    advertise_next_run_ms = millis();
+}
+
 // ─── Public API ─────────────────────────────────────────────────────────────
 
 // Initialise the advertise destination. Call once after RNS has been started
@@ -491,6 +501,7 @@ inline void advertise_init() {
 #endif
 
     if (firewall_state.advert_enabled) {
+        RNS::Transport::stamp_announces(advertise_destination, advertise_announce_again);
         RNS::info("[Advertise] Device advertisement ENABLED — first announce in ~" +
                   std::to_string(ADV_INITIAL_DELAY_MS / 1000) + "s");
     } else {

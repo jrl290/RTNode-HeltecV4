@@ -1356,7 +1356,7 @@ void setup() {
               RNS::Identity::full_hash({"Interface[LoRaInterface]"}));
           if (lora_iface) {
             RNS::Transport::request_path(transport_id.hash(), lora_iface);
-            HEAD("Startup LAN probe sent on LoRaInterface", RNS::LOG_NOTICE);
+            HEAD("Startup LAN probe on LoRaInterface goes out once stamped", RNS::LOG_NOTICE);
           }
         }
       }

@@ -413,7 +413,12 @@ namespace RNS {
 		static void request_path(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag = {}, bool recursive = false);
 		static void request_path(const Bytes& destination_hash);
 		static void path_request_handler(const Bytes& data, const Packet& packet);
-		static void path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id = {}, const Bytes& tag = {});
+		static void path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id = {}, const Bytes& tag = {}, const Bytes& extension = {});
+		// Stamps on path requests and own announces (RETICULUM_BEHAVIOUR.md §10).
+		static void send_path_request(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag, bool recursive, const Bytes& extension);
+		static void forward_path_request(const Bytes& destination_hash, const Interface& attached_interface, bool recursive, const Bytes& tag, const Bytes& extension);
+		static void stamp_announces(const Destination& destination, std::function<void()> announce_again);
+		static void stamp_jobs();
 		static bool detach_interfaces();
 		static void drop_announce_queues();
 		static bool announce_cap_allows(const Interface& interface, const Packet& announce, double now);
