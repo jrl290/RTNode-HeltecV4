@@ -438,11 +438,27 @@ RTNode's adverts once they are stamped, as they refuse the adverts of stock
 
 ### 10.5 Searching without holding up the radio
 
-A search must never hold up LoRa, TCP or Bluetooth. The interface discovery
-stamp in `Advertise.h` already runs a slice per `loop()` pass; stamp
-searches follow the same rule, or run in a task of their own at low
-priority. Measure on the board how many tries a second a search makes, and
-log the time each search took.
+A search must never hold up LoRa, TCP or Bluetooth. On ESP32 boards,
+searches run in a FreeRTOS task of their own, `stamps`, at priority 1 on
+core 0 (the loop runs on core 1), and it gives up the core for a tick after
+every 2048 tries. Elsewhere a search runs 2 ms slices from `loop()`, as the
+interface discovery stamp in `Advertise.h` does. Each search logs its time
+and tries a second at NOTICE (`[STAMP]`), and an announce search logs its
+progress every minute.
+
+Measured on a Heltec V4 R8 (ESP32-S3, 240 MHz), 2026-12-07:
+- About 38,800 tries a second for announce stamps, and 36,700 to 37,500
+  for path request stamps made at boot.
+- Announce stamps worth 25 took 893 s (34.6 million tries) for the probe
+  and 1558 s (60.6 million) for the discovery advert. They run one after
+  the other, so on a fresh board the advert was stamped 41 minutes after
+  boot. After a restart both came from flash.
+- RTNode's own path requests took 145 to 1308 ms (5,329 to 48,450 tries).
+- Over 39 minutes of searching, the loop's longest pass was 279 ms and 99%
+  of passes took 5 ms or less; over 19 minutes without a search, 265 ms and
+  5 ms. The passes over 200 ms were TCP connect attempts.
+- A 1.6.2 client behind RTNode found a path through it in 1.27 s while an
+  announce search ran, and in 1.14 s and 1.35 s with none running.
 
 ### 10.6 Vectors
 

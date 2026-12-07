@@ -314,3 +314,6 @@ the temperature on every loop pass (~1,270 a second) did not reproduce it in
 | 2026-10-25 | same | lan tcp,tcp2,tcp3 | **24/24** | |
 | 2026-10-25 | same | path response (`bench_path_response.py`) | **PASS** | answered from the cache in 1.19 s |
 | 2026-10-25 | same | ingress release (`bench_ingress_release.py`) | **PASS** | burst logged 0.6 s in, over 21.5 s after the flood stopped, 256 held; nothing leaked; releases 0.8, 5.2, 5.2 s apart, oldest first |
+| 2026-12-07 | 1446844 (branch `feature/rns-1.6-stamps`), R8 bench build (`rtnode_heltec_v4_r8` + RTNODE_BENCH flags), probe stamp read from flash | wan tcp,tcp2 | **18/18** | flood: 1201 announces, 0 leaked, LAN–LAN echo p50 183 ms, LAN–WAN p50 320 ms; no reboot or panic, heap min 194 KB |
+| 2026-12-07 | same | lan tcp,tcp2,tcp3 | **24/24** | no LoRa agent or prnsd on the bench |
+| 2026-12-07 | same + RTNODE_BENCH_ADVERT, uplink on stock RNS 1.6.2 (`tests/bench_stamps.py`) | stamps | **4/4** | path-old: RTNode sent the 1.5.2 client's request on with 48 bytes, no path; path-new: sent on with 64 bytes, C1 00, found in 1.35 s, 2 hops; probe 3/3 from a 1.6.2 rnsd on the local TCP server; advert listed by the uplink 76 s after a restart |
