@@ -483,6 +483,10 @@ searching. RTNode still stamps nothing for the devices behind it.
 - The advert is listed even while advertising is off. The board doesn't
   search for it then, but keeps a stamp given for it in flash, so the advert
   goes out stamped once advertising is turned on.
+- The list holds only the announces the board has. On a board with no
+  probe destination it holds the advert alone, and the page gives that one.
+  An empty list means every one the board has is stamped, and the page says
+  so.
 - After a full install the board is in its setup portal, with no identity
   and nothing to stamp. It answers an ask with "starting", and the page
   waits up to 30 minutes for the restart that follows setup.
@@ -499,6 +503,16 @@ Measured on an M1 Mac (8 cores), 2026-12-07, with
 while the Mac carried other work: 10.9 million tries a second over 10
 stamps worth 25 for the probe's material; 3.36 s a stamp on average, median
 2.90 s, longest 8.47 s. Node on one M1 core: 3.2 million a second.
+
+On the R8, 2026-12-07, after a full erase install: in the setup portal
+the board answered "starting" to every ask. Once set up (its saved settings
+written back, the filesystem left empty, so a fresh identity), it listed
+the probe and the advert. It refused a stamp not worth 25 and kept
+searching, and refused one for a hash it didn't list. The page's exchange
+code, run from node through `tests/stamp_exchange.py --bridge`, gave both
+stamps; the board took them and announced again at once. A 1.6.2 rnsd on
+the local TCP server then got a probe reply on its first try, and after a
+restart both stamps came from flash.
 
 ### 10.6 Vectors
 

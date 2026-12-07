@@ -15,6 +15,7 @@ gives it, and asks again.
                                                        doesn't list: expect a refusal
   stamp_exchange.py --mac ... --bridge                 pass bytes between stdin/stdout and
                                                        the port (tests/web/exchange_bridge.mjs)
+  stamp_exchange.py --mac ... --follow 3600 --log F    only log the board's output
 
 --log FILE appends the board's log lines as "<epoch> <line>", the node log
 format tests/bench_contracts.py reads. Exits 0 when the board answered as
@@ -144,6 +145,7 @@ class Board:
         self.frames = queue.Queue()
         self.log = open(log_path, "a", buffering=1) if log_path else None
         self.stamp_lines = []
+        self.starting = 0
         self.running = True
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -208,6 +210,7 @@ class Board:
                 continue
             if payload[0] == READY:
                 return [payload[i:i + MATERIAL_SIZE] for i in range(1, len(payload), MATERIAL_SIZE)]
+            self.starting += 1
             time.sleep(1)
         return None
 
@@ -299,6 +302,7 @@ def main():
     what.add_argument("--wrong", action="store_true", help="give a stamp that isn't worth 25")
     what.add_argument("--unknown", action="store_true", help="give a stamp for a hash the board doesn't list")
     what.add_argument("--bridge", action="store_true", help="pass bytes between stdin/stdout and the port")
+    what.add_argument("--follow", type=float, metavar="SECONDS", help="only log the board's output, for SECONDS")
     parser.add_argument("--within", type=float, default=30, help="seconds the board has to answer")
     parser.add_argument("--cores", type=int, default=os.cpu_count())
     parser.add_argument("--log", help="append the board's log lines here")
@@ -314,9 +318,15 @@ def main():
 
     board = Board(device, args.log)
     try:
+        if args.follow:
+            time.sleep(args.follow)
+            return 0
         needed = board.ask(args.within)
         if needed is None:
-            print("FAIL: the board didn't get ready")
+            if board.starting:
+                print(f"the board answered \"starting\" {board.starting} times and never got ready")
+            else:
+                print("no answer from the board")
             return 1
         print(f"the board lists {len(needed)} announce(s) without a stamp: "
               + (", ".join(m[:HASH_SIZE].hex() for m in needed) or "none"))
