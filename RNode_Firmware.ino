@@ -326,7 +326,8 @@ RNS::FileSystem filesystem(RNS::Type::NONE);
 #ifdef FIREWALL_MODE
 // Firewall mode: TCP backbone interface + state
 FirewallState firewall_state = {};
-// Bridge to microReticulum Transport.cpp (avoids header coupling)
+// rnprobe responder switch from the saved settings, handed to Reticulum
+// before it starts (default off).
 bool firewall_probe_enabled = false;
 RNS::Interface tcp_rns_interfaces[FIREWALL_BACKBONE_SLOTS] = {
   RNS::Interface(RNS::Type::NONE),
@@ -455,7 +456,7 @@ static void capture_reset_report(uint8_t cause, uint8_t heap_stage, uint32_t fre
   reset_report.max_alloc_heap = ESP.getMaxAllocHeap();
   reset_report.wifi_status = wifi_status;
   reset_report.path_table_maxsize = RNS::Transport::path_table_maxsize();
-  reset_report.path_table_maxpersist = RNS::Transport::probe_destination_enabled();
+  reset_report.path_table_maxpersist = RNS::Transport::path_table_maxpersist();
   reset_report.bridged_lora_to_tcp = firewall_state.packets_bridged_lora_to_tcp;
   reset_report.bridged_tcp_to_lora = firewall_state.packets_bridged_tcp_to_lora;
 }
@@ -466,7 +467,7 @@ static void restore_path_caps_if_needed() {
   }
 
   if (RNS::Transport::path_table_maxsize() != nominal_path_table_maxsize ||
-      RNS::Transport::probe_destination_enabled() != nominal_path_table_maxpersist) {
+      RNS::Transport::path_table_maxpersist() != nominal_path_table_maxpersist) {
     RNS::Transport::path_table_maxsize(nominal_path_table_maxsize);
     RNS::Transport::path_table_maxpersist(nominal_path_table_maxpersist);
     RNS::Transport::cull_path_table();
@@ -499,7 +500,7 @@ static void trim_path_caps_for_pressure() {
   }
 
   if (trimmed_maxsize < RNS::Transport::path_table_maxsize() ||
-      trimmed_maxpersist < RNS::Transport::probe_destination_enabled()) {
+      trimmed_maxpersist < RNS::Transport::path_table_maxpersist()) {
     RNS::Transport::path_table_maxsize(trimmed_maxsize);
     RNS::Transport::path_table_maxpersist(trimmed_maxpersist);
     RNS::Transport::cull_path_table();
@@ -1100,7 +1101,7 @@ void setup() {
       RNS::Transport::path_table_maxsize(RNS::Utilities::OS::heap_in_psram() ? 256 : 24);
       RNS::Transport::path_table_maxpersist(12);
       nominal_path_table_maxsize = RNS::Transport::path_table_maxsize();
-      nominal_path_table_maxpersist = RNS::Transport::probe_destination_enabled();
+      nominal_path_table_maxpersist = RNS::Transport::path_table_maxpersist();
       firewall_load_config();
 
 #ifdef RTNODE_BENCH
@@ -1135,6 +1136,13 @@ void setup() {
       // mDNS tests (over WiFi and the cable) on a node whose portal has it off.
       firewall_state.mdns_enabled = true;
       Serial.write("[BENCH] overrides: mDNS on (saved settings untouched)\r\n");
+#endif
+#ifdef RTNODE_BENCH_PROBE
+      // rnprobe tests without changing the saved switch: build with
+      // -DRTNODE_BENCH_PROBE=0 (responder off) or =1 (on).
+      firewall_state.probe_enabled = (RTNODE_BENCH_PROBE != 0);
+      Serial.printf("[BENCH] overrides: rnprobe responder %s (saved settings untouched)\r\n",
+                    firewall_state.probe_enabled ? "on" : "off");
 #endif
 #ifdef RTNODE_BENCH_WAN_HOST
       // WAN contract tests (tests/bench_contracts.py wan): backbone 1 goes to
@@ -1303,10 +1311,16 @@ void setup() {
 #ifdef FIREWALL_MODE
       // In firewall mode, transport is ALWAYS enabled
       reticulum.transport_enabled(true);
+      // Transport::start() creates the rnprobe responder only when this is
+      // set, so the settings page switch takes effect at the next boot.
+      reticulum.probe_destination_enabled(firewall_probe_enabled);
+      if (!firewall_probe_enabled) {
+        HEAD("rnprobe responder off (settings page, Diagnostics)", RNS::LOG_NOTICE);
+      }
 #else
       reticulum.transport_enabled(op_mode == MODE_TNC);
-#endif
       reticulum.probe_destination_enabled(true);
+#endif
       reticulum.start();
 
 #ifdef FIREWALL_MODE
@@ -3212,7 +3226,7 @@ void loop() {
       Serial.printf("[WATCHDOG] Heap after trim: %u (path caps %u/%u)\r\n",
                     free_heap,
                     RNS::Transport::path_table_maxsize(),
-                    RNS::Transport::probe_destination_enabled());
+                    RNS::Transport::path_table_maxpersist());
     }
 
     if (free_heap < HEAP_CRITICAL) {
