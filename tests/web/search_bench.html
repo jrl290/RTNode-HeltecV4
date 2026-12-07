@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stamp search bench</title>
+</head>
+<body>
+<!--
+  Times the web flasher's stamp search (docs/stamp-exchange.js,
+  searchWithWorkers) in this browser: stamps worth 25 for the probe material
+  in tests/vectors/stamp_vectors.json, each from a random start, on every
+  core. Serve the repository root over http, for example
+  python3 -m http.server 8642, and open /tests/web/search_bench.html.
+  ?runs=N sets the number of stamps (10 by default).
+-->
+<pre id="out">running&hellip;</pre>
+<script type="module">
+  import { searchWithWorkers } from '../../docs/stamp-exchange.js';
+  import { fromHex } from '../../docs/stamps.js';
+
+  const out = document.getElementById('out');
+  const runs = Number(new URLSearchParams(location.search).get('runs') || 10);
+  const vectors = await (await fetch('../vectors/stamp_vectors.json')).json();
+  const material = fromHex(vectors.announce_stamp.destinations[0].material);
+
+  const lines = [`cores: ${navigator.hardwareConcurrency}`, `browser: ${navigator.userAgent}`, ''];
+  const results = [];
+  for (let i = 0; i < runs; i++) {
+    const t = performance.now();
+    const { tries } = await searchWithWorkers(material, () => {});
+    const s = (performance.now() - t) / 1000;
+    results.push({ tries, s });
+    lines.push(`stamp ${i + 1}: ${tries.toLocaleString()} tries in ${s.toFixed(2)} s (${Math.round(tries / s).toLocaleString()}/s)`);
+    out.textContent = lines.join('\n');
+  }
+  const tries = results.reduce((n, r) => n + r.tries, 0);
+  const seconds = results.reduce((n, r) => n + r.s, 0);
+  const sorted = results.map((r) => r.s).sort((a, b) => a - b);
+  lines.push('', `${runs} stamps: ${Math.round(tries / seconds).toLocaleString()} tries/s overall, ` +
+    `mean ${(seconds / runs).toFixed(2)} s, median ${sorted[Math.floor(runs / 2)].toFixed(2)} s, ` +
+    `longest ${sorted[runs - 1].toFixed(2)} s`);
+  out.textContent = lines.join('\n');
+  window.benchResult = { cores: navigator.hardwareConcurrency, runs: results, triesPerSecond: tries / seconds };
+</script>
+</body>
+</html>

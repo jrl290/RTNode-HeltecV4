@@ -398,6 +398,8 @@
 
   <!-- Result -->
   <div id="detect-status" style="display:none; margin-bottom: 2.2rem"></div>
+  <!-- Stamps for the board's announces, given after flashing (../stamp-flasher.js) -->
+  <div id="stamp-status" style="display:none; margin-bottom: 2.2rem"></div>
 
   <!-- Step 3: Report -->
   <section class="step">
@@ -482,6 +484,7 @@
 
 <script type="module">
   import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.4.6/bundle.js';
+  import { giveStamps } from '../stamp-flasher.js';
 
   // ── Firmware config: one test image for each kit ──────────────────────────
   const FW = {
@@ -529,6 +532,7 @@
   const modeUpdate   = document.getElementById('mode-update');
   const modeFull     = document.getElementById('mode-full');
   const detectStatus = document.getElementById('detect-status');
+  const stampStatus  = document.getElementById('stamp-status');
   const progressWrap = document.getElementById('progress-wrap');
   const progressFill = document.getElementById('progress-fill');
   const progressPct  = document.getElementById('progress-pct');
@@ -538,6 +542,8 @@
   let build     = null;
   let transport = null;
   let loader    = null;
+  let portInfo  = null;
+  let stampRun  = null;
 
   const FULL_DESC = '⚠️ Erases the whole flash, then writes the full image from 0x0. ' +
     'Use this if the board runs Meshtastic or anything other than RTNode. Afterwards, set the node up ' +
@@ -564,6 +570,14 @@
   function setBadge(kind, html) {
     detectStatus.style.display = 'block';
     detectStatus.innerHTML = `<div class="detect-badge ${kind}">${html}</div>`;
+  }
+  function setStampStatus(kind, html) {
+    stampStatus.style.display = 'block';
+    stampStatus.innerHTML = `<div class="detect-badge ${kind}">${html}</div>`;
+  }
+  async function stopStamps() {
+    if (stampRun) { await stampRun.stop(); stampRun = null; }
+    stampStatus.style.display = 'none';
   }
   function setProgress(pct) {
     progressWrap.style.display = 'block';
@@ -593,6 +607,7 @@
       setBadge('err', '&#10007; Web Serial not supported &mdash; use Chrome or Edge');
       return;
     }
+    await stopStamps();
     await doDisconnect();
     flashBtn.disabled = true;
     progressWrap.style.display = 'none';
@@ -602,6 +617,7 @@
 
     try {
       const port = await navigator.serial.requestPort();
+      portInfo   = port.getInfo();
       transport  = new Transport(port, false);
       setBadge('info', '&#9881; Connecting&hellip;');
       log('Connecting to device...');
@@ -693,6 +709,14 @@
       await loader.hardReset();
       setBadge('ok', '&#10003; Done! Unplug and replug the kit, then see Step 3.');
       await doDisconnect();
+      stampRun = giveStamps(portInfo, {
+        show: setStampStatus, log,
+        waiting: 'once you have unplugged and replugged the kit, this page gives the board the stamps for its announces. ' +
+                 'If you close this page, the board finds them itself; that takes it much longer.',
+        answerWithinMs: 5 * 60000,
+        setup: 'the board is in setup mode. Join its WiFi network RTNode-Setup and save its settings; ' +
+               'it then restarts, and this page gives it its stamps.',
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log('Error: ' + msg);

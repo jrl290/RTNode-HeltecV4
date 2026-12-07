@@ -505,6 +505,9 @@ inline void advertise_init() {
         RNS::info("[Advertise] Device advertisement ENABLED — first announce in ~" +
                   std::to_string(ADV_INITIAL_DELAY_MS / 1000) + "s");
     } else {
+        // Listed for the web flasher, which can give the stamp now so it is
+        // in flash when advertising is turned on.
+        RNS::Transport::stamp_announces(advertise_destination, nullptr, false);
         RNS::verbose("[Advertise] Device advertisement disabled (configure in portal to enable)");
     }
 }

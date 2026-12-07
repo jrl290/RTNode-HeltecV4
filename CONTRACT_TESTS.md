@@ -106,6 +106,36 @@ held back; backbone ones wait for the cap:
 At SF10 an echo round over LoRa (request, proof, reply) is about 5 s of
 airtime; the two LoRa flows keep the channel about a quarter busy.
 
+**stamps** (`tests/bench_stamps.py`), RTNode against stock Reticulum 1.6.2,
+which drops what carries no stamp (RETICULUM_BEHAVIOUR.md §10). The bench
+build dials a 1.6.2 uplink through a tap that notes what RTNode sends:
+
+| Check | Passes when |
+|---|---|
+| path-old | an older client's unstamped path request goes on unstamped (48 bytes, as the tap sees it) and the client gets no path |
+| path-new | a 1.6.2 client's stamped request goes on with 64 bytes, C1 00, and the client finds the path |
+| probe | rnprobe through a 1.6.2 rnsd on RTNode's local TCP server gets replies, so RTNode's path response carried a stamp |
+| advert | with `--advert`: after a restart through the log port, the uplink lists RTNode's advert (`rnstatus -d --show-unknown`) |
+
+**stamp exchange**, the web flasher giving the board the stamps for its own
+announces (RETICULUM_BEHAVIOUR.md §10.5). On the host, with no board:
+`tests/native/run.sh` (`test_stamp_exchange.cpp`: frames, and which given
+stamps the board takes, with the vectors' stamps) and `tests/web/run.sh`
+(`docs/stamps.js` against the vectors; `docs/stamp-exchange.js` against a
+stand-in board). On the bench, `tests/stamp_exchange.py` on the computer the
+board is plugged into, after a full erase install:
+
+| Check | Passes when |
+|---|---|
+| exchange-ask | the board lists the probe, and the advert, as needing a stamp |
+| exchange-wrong | `--wrong`: a stamp not worth 25 is refused as such, and the board still lists that announce |
+| exchange-unknown | `--unknown`: a stamp for a hash the board doesn't list is refused as not waiting |
+| exchange-give | both stamps are accepted and the board lists none afterwards; its log says it announces again |
+| exchange-page-code | `tests/web/exchange_bridge.mjs` runs the page's own exchange code through `stamp_exchange.py --bridge`, and the board takes every stamp |
+| exchange-probe | right after, rnprobe through a 1.6.2 rnsd on RTNode's local TCP server gets replies on its first try |
+| exchange-advert | with the bench_advert build: the 1.6.2 uplink lists the advert without the board searching for it |
+| exchange-flash | after a restart the board needs nothing: both stamps came from flash |
+
 ## What is not an RTNode fault
 
 - **prnsd does not look for unknown paths in full mode.** A transport node

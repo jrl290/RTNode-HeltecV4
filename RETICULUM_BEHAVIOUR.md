@@ -460,6 +460,46 @@ Measured on a Heltec V4 R8 (ESP32-S3, 240 MHz), 2026-12-07:
 - A 1.6.2 client behind RTNode found a path through it in 1.27 s while an
   announce search ran, and in 1.14 s and 1.35 s with none running.
 
+#### Stamps from the web flasher
+
+A computer finds an announce stamp far sooner than the board, so the
+flasher pages (`docs/index.html`, `docs/expansion-kit/index.html`) give the
+board its two after flashing, for updates and full installs alike. Once the
+board has restarted, the page opens its USB serial port at 115200 baud,
+asks which of its own announces (the probe and the discovery advert) have no
+stamp yet, finds each in Web Workers on every core, and gives it to the
+board. The board takes a stamp only if it is worth 25 over that
+destination's material (§10.3); it then saves it as it saves one it found
+itself, stops that search if one is running, and announces again with it.
+Any other stamp is refused, and the board changes nothing and keeps
+searching. RTNode still stamps nothing for the devices behind it.
+
+- The frames are KISS, commands `CMD_STAMP_ASK` (0xA0) and
+  `CMD_STAMP_GIVE` (0xA1) in `Framing.h`, laid out in
+  `lib/microReticulum/src/StampExchange.h`. In firewall mode the USB serial
+  port carries the log and `serial_write()` sends nothing, so the board
+  writes each answer with one `Serial.write` among the log lines. UTF-8 log
+  text never holds C0, so the page finds the frames by it.
+- The advert is listed even while advertising is off. The board doesn't
+  search for it then, but keeps a stamp given for it in flash, so the advert
+  goes out stamped once advertising is turned on.
+- After a full install the board is in its setup portal, with no identity
+  and nothing to stamp. It answers an ask with "starting", and the page
+  waits up to 30 minutes for the restart that follows setup.
+- Firmware without the exchange doesn't answer. The page gives up after
+  30 s and says the board finds its stamps itself. The page says the same
+  while it searches: closing it only leaves the work to the board.
+- The search is `docs/stamps.js`, written from this section and checked
+  against `tests/vectors/stamp_vectors.json` by `tests/web/run.sh`. It hashes
+  the first 64 bytes of the material once; each try is then one SHA-256
+  block. `crypto.subtle` isn't used: it costs an await per digest.
+
+Measured on an M1 Mac (8 cores), 2026-12-07, with
+`tests/web/search_bench.html` in the Claude app's browser pane (Chrome 156)
+while the Mac carried other work: 10.9 million tries a second over 10
+stamps worth 25 for the probe's material; 3.36 s a stamp on average, median
+2.90 s, longest 8.47 s. Node on one M1 core: 3.2 million a second.
+
 ### 10.6 Vectors
 
 `tests/vectors/stamp_vectors.json` holds, from stock Reticulum 1.6.2:

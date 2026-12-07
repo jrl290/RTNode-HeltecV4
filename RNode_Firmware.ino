@@ -40,6 +40,7 @@
 #include "MdnsService.h"
 #include "EthernetUsb.h"
 #include "esp_bt.h"
+#include <StampExchange.h>
 #endif
 #include "ResourceMonitor.h"
 
@@ -70,6 +71,9 @@ SPIClass SDSPI(HSPI);
 void serial_interrupt_init();
 void serial_poll();
 void buffer_serial();
+#ifdef FIREWALL_MODE
+void stamp_exchange_setup_poll();
+#endif
 bool medium_free();
 void update_radio_lock();
 void update_airtime();
@@ -850,6 +854,7 @@ void setup() {
       uint32_t wcc_btn_down_at = 0;
       while (config_portal_is_active()) {
         config_portal_loop();
+        stamp_exchange_setup_poll();
 
         // Headless LED: slow ramp breathe effect during WCC mode
         headless_led_ramp();
@@ -2139,6 +2144,57 @@ void lora_cad_service() {}
 
 #endif
 
+#ifdef FIREWALL_MODE
+// The web flasher's stamp exchange (StampExchange.h). serial_write() sends
+// nothing in firewall mode, where the USB serial port carries the log, so
+// each answer goes out in one Serial.write among the log lines.
+static void stamp_exchange_send(uint8_t command, const uint8_t* payload, size_t size) {
+  static uint8_t frame[RNS::Stamps::Exchange::FRAME_CAPACITY];
+  size_t n = RNS::Stamps::Exchange::frame(command, payload, size, frame, sizeof(frame));
+  if (n > 0) Serial.write(frame, n);
+}
+
+static void stamp_exchange_ask() {
+  using namespace RNS::Stamps;
+  uint8_t payload[Exchange::ASK_ANSWER_MAX_SIZE];
+  size_t size = 0;
+  if (!advertise_initialised) {
+    payload[size++] = Exchange::STARTING;
+  } else {
+    payload[size++] = Exchange::READY;
+    for (const RNS::Bytes& material : RNS::Transport::announce_stamps_needed()) {
+      if (size + ANNOUNCE_MATERIAL_SIZE > sizeof(payload) || material.size() != ANNOUNCE_MATERIAL_SIZE) break;
+      memcpy(payload + size, material.data(), ANNOUNCE_MATERIAL_SIZE);
+      size += ANNOUNCE_MATERIAL_SIZE;
+    }
+  }
+  stamp_exchange_send(CMD_STAMP_ASK, payload, size);
+}
+
+// The setup portal runs before Reticulum has an identity, so there is
+// nothing to stamp yet: an ask gets "starting", and the web flasher waits
+// for the restart that follows setup.
+void stamp_exchange_setup_poll() {
+  static bool frame_start = false;
+  while (Serial.available() > 0) {
+    uint8_t b = Serial.read();
+    if (frame_start && b == CMD_STAMP_ASK) stamp_exchange_ask();
+    frame_start = (b == FEND);
+  }
+}
+
+// cmdbuf holds the destination hash and the stamp.
+static void stamp_exchange_give() {
+  using namespace RNS::Stamps;
+  uint8_t payload[Exchange::GIVE_ANSWER_SIZE];
+  payload[0] = advertise_initialised
+    ? RNS::Transport::give_announce_stamp(RNS::Bytes(cmdbuf, HASH_SIZE), cmdbuf + HASH_SIZE)
+    : Exchange::ANSWER_STARTING;
+  memcpy(payload + 1, cmdbuf, HASH_SIZE);
+  stamp_exchange_send(CMD_STAMP_GIVE, payload, sizeof(payload));
+}
+#endif
+
 void serial_callback(uint8_t sbyte) {
   if (IN_FRAME && sbyte == FEND && command == CMD_DATA) {
     IN_FRAME = false;
@@ -2720,6 +2776,26 @@ void serial_callback(uint8_t sbyte) {
         }
 
       #endif
+#ifdef FIREWALL_MODE
+    } else if (command == CMD_STAMP_ASK) {
+      // Answered on the first payload byte.
+      if (frame_len == 0) {
+        frame_len++;
+        stamp_exchange_ask();
+      }
+    } else if (command == CMD_STAMP_GIVE) {
+      if (sbyte == FESC) {
+        ESCAPE = true;
+      } else {
+        if (ESCAPE) {
+          if (sbyte == TFEND) sbyte = FEND;
+          if (sbyte == TFESC) sbyte = FESC;
+          ESCAPE = false;
+        }
+        if (frame_len < CMD_L) cmdbuf[frame_len++] = sbyte;
+        if (frame_len == RNS::Stamps::Exchange::GIVE_SIZE) stamp_exchange_give();
+      }
+#endif
     }
   }
 }

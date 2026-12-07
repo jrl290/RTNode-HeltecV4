@@ -15,6 +15,7 @@
 #include "Cryptography/HKDF.h"
 #include "Stamps.h"
 #include "StampWorker.h"
+#include "StampExchange.h"
 #include "Utilities/OS.h"
 #include "Utilities/Persistence.h"
 
@@ -3644,7 +3645,8 @@ Deregisters an announce handler.
 //
 // Own announces: each destination's stamp, worth 25, is found once in the
 // background and kept in flash under the destination hash. Until then its
-// announces go out unstamped; once found, it announces again.
+// announces go out unstamped; once found, it announces again. The web
+// flasher can find it sooner and give it over USB serial (StampExchange.h).
 
 // Stock nodes give up after the same time.
 static const uint32_t PATH_STAMP_GIVE_UP_MS = 15000;
@@ -3681,6 +3683,9 @@ static uint32_t announce_stamp_started_ms = 0;
 static uint32_t announce_stamp_progress_ms = 0;
 // The front one is searched for.
 static std::deque<AnnounceStampJob> announce_stamps_waiting;
+// Own announces that don't go out now, such as the advert while advertising
+// is off. Not searched for; a stamp given for one is kept for when they do.
+static std::deque<AnnounceStampJob> announce_stamps_unsearched;
 
 static uint32_t tries_per_second(uint64_t tries, uint32_t ms) {
 	return ms == 0 ? 0 : (uint32_t)(tries * 1000 / ms);
@@ -3852,8 +3857,8 @@ another reachable peer on the network knows a path, it will announce it.
 }
 
 // Takes the destination's announce stamp from flash, or starts a search for
-// it. announce_again runs once a search finds it.
-/*static*/ void Transport::stamp_announces(const Destination& destination, std::function<void()> announce_again) {
+// it. announce_again runs once a search finds it, or the web flasher gives it.
+/*static*/ void Transport::stamp_announces(const Destination& destination, std::function<void()> announce_again, bool search) {
 	if (!destination) { return; }
 	const Bytes& hash = destination.hash();
 	Bytes public_key = destination.identity().get_public_key();
@@ -3865,6 +3870,9 @@ another reachable peer on the network knows a path, it will announce it.
 	if (destination.announce_stamp()) { return; }
 	for (const AnnounceStampJob& waiting : announce_stamps_waiting) {
 		if (waiting.destination.hash() == hash) { return; }
+	}
+	for (const AnnounceStampJob& unsearched : announce_stamps_unsearched) {
+		if (unsearched.destination.hash() == hash) { return; }
 	}
 
 	AnnounceStampJob job;
@@ -3881,8 +3889,61 @@ another reachable peer on the network knows a path, it will announce it.
 		NOTICE("[STAMP] announce stamp for " + hash.toHex() + " read from flash");
 		return;
 	}
+	if (!search) {
+		NOTICE("[STAMP] no announce stamp yet for " + hash.toHex() + "; not searched for while it doesn't announce");
+		announce_stamps_unsearched.push_back(job);
+		return;
+	}
 	NOTICE("[STAMP] searching for an announce stamp for " + hash.toHex() + "; its announces go out unstamped until it is found");
 	announce_stamps_waiting.push_back(job);
+}
+
+/*static*/ std::vector<Bytes> Transport::announce_stamps_needed() {
+	std::vector<Bytes> materials;
+	for (const std::deque<AnnounceStampJob>* jobs : {&announce_stamps_waiting, &announce_stamps_unsearched}) {
+		for (const AnnounceStampJob& job : *jobs) {
+			materials.push_back(Bytes(job.material, sizeof(job.material)));
+		}
+	}
+	return materials;
+}
+
+// Takes the stamp only if it is worth 25 for a destination that waits for
+// one; otherwise nothing changes and any search goes on.
+/*static*/ uint8_t Transport::give_announce_stamp(const Bytes& destination_hash, const uint8_t* stamp) {
+	std::deque<AnnounceStampJob>* jobs = nullptr;
+	size_t index = 0;
+	for (std::deque<AnnounceStampJob>* list : {&announce_stamps_waiting, &announce_stamps_unsearched}) {
+		for (size_t i = 0; i < list->size() && jobs == nullptr; i++) {
+			if ((*list)[i].destination.hash() == destination_hash) { jobs = list; index = i; }
+		}
+	}
+	uint8_t answer = Stamps::Exchange::answer(jobs ? (*jobs)[index].material : nullptr, stamp);
+	if (answer == Stamps::Exchange::ANSWER_NOT_WAITING) {
+		NOTICE("[STAMP] refused a stamp given over USB serial for " + destination_hash.toHex() + ": no own announce there waits for one");
+		return answer;
+	}
+	if (answer != Stamps::Exchange::ANSWER_ACCEPTED) {
+		NOTICE("[STAMP] refused a stamp given over USB serial for " + destination_hash.toHex() + ": not worth 25");
+		return answer;
+	}
+
+	if (jobs == &announce_stamps_waiting && index == 0 && announce_stamp_searching) {
+		Stamps::Worker::cancel(Stamps::Worker::ANNOUNCE);
+		announce_stamp_searching = false;
+	}
+	AnnounceStampJob job = (*jobs)[index];
+	jobs->erase(jobs->begin() + index);
+	save_announce_stamp(destination_hash, stamp);
+	job.destination.announce_stamp(announce_extension_bytes(stamp));
+	if (job.announce_again) {
+		NOTICE("[STAMP] announce stamp for " + destination_hash.toHex() + " given over USB serial; announcing again");
+		job.announce_again();
+	}
+	else {
+		NOTICE("[STAMP] announce stamp for " + destination_hash.toHex() + " given over USB serial; kept for when it announces");
+	}
+	return answer;
 }
 
 // From every loop() pass: sends path requests whose stamp is found or whose
