@@ -18,8 +18,7 @@ gives it, and asks again.
 
 --log FILE appends the board's log lines as "<epoch> <line>", the node log
 format tests/bench_contracts.py reads. Exits 0 when the board answered as
-expected. The port is opened with DTR and RTS low, which leaves an ESP32-S3
-running.
+expected.
 """
 
 import argparse
@@ -43,6 +42,20 @@ FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 STAMP_SIZE, HASH_SIZE, MATERIAL_SIZE = 14, 16, 90
 MAX_ENTRIES = 2
 WORTH_25 = 1 << 231
+
+
+def open_port(device, timeout):
+    """Opens the port without restarting the board. An ESP32-S3's USB serial
+    resets the chip while RTS is high and DTR low. The port opens with both
+    high; lowering RTS first never passes through that state, where
+    pyserial's own order (DTR first) does."""
+    s = serial.Serial(device, 115200, timeout=timeout)
+    try:
+        s.rts = False
+        s.dtr = False
+    except OSError:
+        pass   # a port without modem lines, such as a pseudo-terminal
+    return s
 
 
 def frame(command, payload=b""):
@@ -125,11 +138,8 @@ class Reader:
 
 class Board:
     def __init__(self, device, log_path):
-        self.serial = serial.Serial()
-        self.serial.port, self.serial.baudrate, self.serial.timeout = device, 115200, 0.2
-        self.serial.dtr = False
-        self.serial.rts = False
-        self.serial.open()
+        self.device = device
+        self.serial = open_port(device, 0.2)
         self.reader = Reader()
         self.frames = queue.Queue()
         self.log = open(log_path, "a", buffering=1) if log_path else None
@@ -141,8 +151,10 @@ class Board:
         while self.running:
             try:
                 chunk = self.serial.read(4096)
-            except serial.SerialException:
-                return
+            except (serial.SerialException, OSError):
+                # The board restarted or was unplugged; wait for it to return.
+                self.reopen()
+                continue
             if not chunk:
                 continue
             lines, frames = self.reader.push(chunk)
@@ -155,11 +167,28 @@ class Board:
             for f in frames:
                 self.frames.put(f)
 
+    def reopen(self):
+        try:
+            self.serial.close()
+        except Exception:
+            pass
+        while self.running:
+            time.sleep(0.5)
+            try:
+                self.serial = open_port(self.device, 0.2)
+                print("  (port reopened)", flush=True)
+                return
+            except (serial.SerialException, OSError):
+                pass
+
     def request(self, command, payload, seconds, match=lambda p: True):
         """The answer's payload, or None after seconds without one."""
         while not self.frames.empty():
             self.frames.get_nowait()   # answers nobody waits for any more
-        self.serial.write(frame(command, payload))
+        try:
+            self.serial.write(frame(command, payload))
+        except (serial.SerialException, OSError):
+            pass   # away; the caller asks again
         end = time.time() + seconds
         while time.time() < end:
             try:
@@ -244,11 +273,7 @@ def find_port(mac):
 
 def bridge(device):
     """Bytes from stdin go to the port; bytes from the port go to stdout."""
-    s = serial.Serial()
-    s.port, s.baudrate, s.timeout = device, 115200, 0.05
-    s.dtr = False
-    s.rts = False
-    s.open()
+    s = open_port(device, 0.05)
 
     def to_port():
         while True:
