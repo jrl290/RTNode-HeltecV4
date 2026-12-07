@@ -96,6 +96,11 @@
   #define CMD_MUX_CHAIN   0x82
   #define CMD_MUX_DSCVR   0x83
 
+  // RTNode: the web flasher asks which of the board's own announces still
+  // need a stamp and gives the stamps it finds (lib/microReticulum/src/StampExchange.h).
+  #define CMD_STAMP_ASK   0xA0
+  #define CMD_STAMP_GIVE  0xA1
+
   #define DETECT_REQ      0x73
   #define DETECT_RESP     0x46
 

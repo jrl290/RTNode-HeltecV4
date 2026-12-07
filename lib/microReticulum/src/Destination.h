@@ -198,6 +198,8 @@ namespace RNS {
 		//inline Type::Link::status status() const { assert(_object); return _object->_status; }
 		inline const Callbacks& callbacks() const { assert(_object); return _object->_callbacks; }
 		inline const Identity& identity() const { assert(_object); return _object->_identity; }
+		inline const Bytes& name_hash() const { assert(_object); return _object->_name_hash; }
+		inline const Bytes& announce_stamp() const { assert(_object); return _object->_announce_stamp; }
 		inline const std::map<Bytes, PathResponse>& path_responses() const { assert(_object); return _object->_path_responses; }
 		inline const std::map<Bytes, RequestHandler>& request_handlers() const { assert(_object); return _object->_request_handlers; }
 
@@ -206,6 +208,9 @@ namespace RNS {
 		//inline void hash(const Bytes& hash) { assert(_object); _object->_hash = hash; _object->_hexhash = _object->_hash.toHex(); }
 		inline void type(Type::Destination::types type) { assert(_object); _object->_type = type; }
 		inline void mtu(uint16_t mtu) { assert(_object); _object->_mtu = mtu; }
+		// The stamp extension every announce of this destination ends its app
+		// data with, path responses included (RETICULUM_BEHAVIOUR.md §10.3).
+		inline void announce_stamp(const Bytes& extension) { assert(_object); _object->_announce_stamp = extension; }
 		// CBA LINK
 		//inline void link_id(const Bytes& id) { assert(_object); _object->_link_id = id; }
 		//inline void last_outbound(double time) { assert(_object); _object->_last_outbound = time; }
@@ -239,6 +244,7 @@ namespace RNS {
 
 			// CBA TODO when is _default_app_data a "callable"?
 			Bytes _default_app_data;
+			Bytes _announce_stamp;
 
 			// CBA LINK
 			// CBA _link_id is expected by Packet but only present in Link

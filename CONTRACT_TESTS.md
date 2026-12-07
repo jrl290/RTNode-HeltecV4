@@ -106,6 +106,37 @@ held back; backbone ones wait for the cap:
 At SF10 an echo round over LoRa (request, proof, reply) is about 5 s of
 airtime; the two LoRa flows keep the channel about a quarter busy.
 
+**stamps** (`tests/bench_stamps.py`), RTNode against stock Reticulum 1.6.2,
+which drops what carries no stamp (RETICULUM_BEHAVIOUR.md §10). The bench
+build dials a 1.6.2 uplink through a tap that notes what RTNode sends:
+
+| Check | Passes when |
+|---|---|
+| path-old | an older client's unstamped path request goes on unstamped (48 bytes, as the tap sees it) and the client gets no path |
+| path-new | a 1.6.2 client's stamped request goes on with 64 bytes, C1 00, and the client finds the path |
+| probe | rnprobe through a 1.6.2 rnsd on RTNode's local TCP server gets replies, so RTNode's path response carried a stamp |
+| advert | with `--advert`: after a restart through the log port, the uplink lists RTNode's advert (`rnstatus -d --show-unknown`) |
+
+**stamp exchange**, the web flasher giving the board the stamps for its own
+announces (RETICULUM_BEHAVIOUR.md §10.5). On the host, with no board:
+`tests/native/run.sh` (`test_stamp_exchange.cpp`: frames, and which given
+stamps the board takes, with the vectors' stamps) and `tests/web/run.sh`
+(`docs/stamps.js` against the vectors; `docs/stamp-exchange.js` against a
+stand-in board). On the bench, `tests/stamp_exchange.py` on the computer the
+board is plugged into, after a full erase install:
+
+| Check | Passes when |
+|---|---|
+| exchange-starting | `--ask`, straight after the install: the board, in its setup portal, answers "starting" |
+| exchange-ask | `--ask`, once set up (saved settings written back, filesystem empty): the board lists the probe and the advert |
+| exchange-wrong | `--wrong`: a stamp not worth 25 is refused as such, and the board still lists that announce |
+| exchange-unknown | `--unknown`: a stamp for a hash the board doesn't list is refused as not waiting |
+| exchange-page-code | `tests/web/exchange_bridge.mjs` runs the page's own exchange code through `stamp_exchange.py --bridge`: the board takes every stamp, logs that it announces again, and lists none afterwards |
+| exchange-probe | right after, rnprobe through a 1.6.2 rnsd on RTNode's local TCP server gets a reply on its first try |
+| exchange-advert | `tests/bench_stamps.py --advert`: the tap sees the advert go out with C1 00, and the uplink lists it after a restart |
+| exchange-flash | after that restart, the board's log shows both stamps read from flash |
+| exchange-give | with the filesystem wiped again (a fresh identity), `stamp_exchange.py` with no option finds both stamps itself and the board takes them |
+
 ## What is not an RTNode fault
 
 - **prnsd does not look for unknown paths in full mode.** A transport node
@@ -314,3 +345,10 @@ the temperature on every loop pass (~1,270 a second) did not reproduce it in
 | 2026-10-25 | same | lan tcp,tcp2,tcp3 | **24/24** | |
 | 2026-10-25 | same | path response (`bench_path_response.py`) | **PASS** | answered from the cache in 1.19 s |
 | 2026-10-25 | same | ingress release (`bench_ingress_release.py`) | **PASS** | burst logged 0.6 s in, over 21.5 s after the flood stopped, 256 held; nothing leaked; releases 0.8, 5.2, 5.2 s apart, oldest first |
+| 2026-12-07 | 1446844 (branch `feature/rns-1.6-stamps`), R8 bench build (`rtnode_heltec_v4_r8` + RTNODE_BENCH flags), probe stamp read from flash | wan tcp,tcp2 | **18/18** | flood: 1201 announces, 0 leaked, LAN–LAN echo p50 183 ms, LAN–WAN p50 320 ms; no reboot or panic, heap min 194 KB |
+| 2026-12-07 | same | lan tcp,tcp2,tcp3 | **24/24** | no LoRa agent or prnsd on the bench |
+| 2026-12-07 | same + RTNODE_BENCH_ADVERT, uplink on stock RNS 1.6.2 (`tests/bench_stamps.py`) | stamps | **4/4** | path-old: RTNode sent the 1.5.2 client's request on with 48 bytes, no path; path-new: sent on with 64 bytes, C1 00, found in 1.35 s, 2 hops; probe 3/3 from a 1.6.2 rnsd on the local TCP server; advert listed by the uplink 76 s after a restart |
+| 2026-12-07 | d1a4a44 (branch `feature/rns-1.6-stamps`), full erase install of the R8 bench build with RTNODE_BENCH_ADVERT | stamp exchange (`tests/stamp_exchange.py` from the M5) | **9/9** | starting: 15/15 asks answered "starting" in the setup portal; ask: probe and advert listed; wrong: refused as not worth 25, still listed, the board searched on (2.1 million tries in the next 60 s); unknown: refused as not waiting; page code: both taken (found in 10.0 s and 3.0 s on the M1), none left; probe: reply on the first try in 1.36 s; advert: the tap saw C1 00, listed by the uplink 79 s after a restart; flash: both read back; give: with a fresh identity, found in 0.6 s each on the M5's 10 cores and both taken |
+| 2026-12-07 | same | stamps | **4/4** | after the exchange; probe answered on the first try |
+| 2026-12-07 | d1a4a44, R8 bench build (no RTNODE_BENCH_ADVERT) over the exchanged identity | wan tcp,tcp2 | **18/18** | both stamps read from flash; flood: 1201 announces, 0 leaked, LAN–LAN echo 49/49 p50 156 ms, LAN–WAN 36/36 p50 641 ms; no reboot or panic, heap min 188 KB. The R8 was then given back its flash from before the run |
+| 2026-12-07 | same | lan tcp,tcp2,tcp3 | **24/24** | |

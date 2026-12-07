@@ -13,6 +13,9 @@
 #include "Log.h"
 #include "Cryptography/Random.h"
 #include "Cryptography/HKDF.h"
+#include "Stamps.h"
+#include "StampWorker.h"
+#include "StampExchange.h"
 #include "Utilities/OS.h"
 #include "Utilities/Persistence.h"
 
@@ -423,6 +426,7 @@ static void fit_link_request_mtu(const Packet& request, const Interface& onward,
 			probe_destination.accepts_links(false);
 			probe_destination.set_proof_strategy(Type::Destination::PROVE_ALL);
 			DEBUG("Created probe responder destination " + probe_destination.hash().toHex());
+			stamp_announces(probe_destination, [probe_destination]() mutable { probe_destination.announce(); });
 			probe_destination.announce();
 			NOTICE("Transport Instance will respond to probe requests on " + probe_destination.toString());
 		}
@@ -444,6 +448,7 @@ static void fit_link_request_mtu(const Packet& request, const Interface& onward,
 		_jobs_last_run = OS::time();
 	}
 	release_held_announces();
+	stamp_jobs();
 }
 
 // Set while a held announce is let back in through inbound(), which then
@@ -3628,30 +3633,172 @@ Deregisters an announce handler.
 	}
 	return deque.size() < before;
 }
+// ─── Stamps (RETICULUM_BEHAVIOUR.md §10) ─────────────────────────────────────
+//
+// Path requests: a request RTNode sends on for a device keeps the stamp it
+// came with, and one that came without goes on without; RTNode does no proof
+// of work for others. Every request of RTNode's own gets a stamp worth 15.8
+// over destination hash and tag, found by one search at a time; the others
+// wait their turn. A request goes out once its stamp is found, or unstamped
+// after 15 s: a 1.6.2 node that dropped it unstamped would drop the stamped
+// one with the same tag as a duplicate.
+//
+// Own announces: each destination's stamp, worth 25, is found once in the
+// background and kept in flash under the destination hash. Until then its
+// announces go out unstamped; once found, it announces again. The web
+// flasher can find it sooner and give it over USB serial (StampExchange.h).
+
+// Stock nodes give up after the same time.
+static const uint32_t PATH_STAMP_GIVE_UP_MS = 15000;
+// Own requests waiting for the search. Past this many a new one goes out
+// unstamped at once, as before stamps.
+static const size_t OWN_REQUESTS_WAITING_LIMIT = 16;
+static const uint32_t ANNOUNCE_STAMP_PROGRESS_MS = 60000;
+
+namespace {
+
+struct StampedPathRequest {
+	Bytes destination_hash;
+	Bytes tag;
+	// The interface it goes on, or none for every interface.
+	Bytes interface_hash;
+	bool recursive = false;
+};
+
+struct AnnounceStampJob {
+	Destination destination = {Type::NONE};
+	uint8_t material[Stamps::ANNOUNCE_MATERIAL_SIZE];
+	std::function<void()> announce_again;
+};
+
+}
+
+static bool path_stamp_searching = false;
+static StampedPathRequest path_stamp_request;
+static uint32_t path_stamp_started_ms = 0;
+static std::deque<StampedPathRequest> own_requests_waiting;
+
+static bool announce_stamp_searching = false;
+static uint32_t announce_stamp_started_ms = 0;
+static uint32_t announce_stamp_progress_ms = 0;
+// The front one is searched for.
+static std::deque<AnnounceStampJob> announce_stamps_waiting;
+// Own announces that don't go out now, such as the advert while advertising
+// is off. Not searched for; a stamp given for one is kept for when they do.
+static std::deque<AnnounceStampJob> announce_stamps_unsearched;
+
+static uint32_t tries_per_second(uint64_t tries, uint32_t ms) {
+	return ms == 0 ? 0 : (uint32_t)(tries * 1000 / ms);
+}
+
+static void begin_path_stamp(const StampedPathRequest& request) {
+	uint8_t material[Stamps::PATH_REQUEST_MATERIAL_SIZE];
+	Stamps::path_request_material(request.destination_hash.data(), request.tag.data(), material);
+	Bytes start = Cryptography::random(Stamps::STAMP_SIZE);
+	Stamps::Worker::begin(Stamps::Worker::PATH_REQUEST, material, sizeof(material), start.data(), Stamps::WORTH_15_8);
+	path_stamp_request = request;
+	path_stamp_searching = true;
+	path_stamp_started_ms = millis();
+}
+
+static void send_waiting_path_request(const StampedPathRequest& request, const Bytes& extension) {
+	if (!request.interface_hash) {
+		Transport::send_path_request(request.destination_hash, {Type::NONE}, request.tag, request.recursive, extension);
+		return;
+	}
+	Interface on_interface = Transport::find_interface_from_hash(request.interface_hash);
+	if (!on_interface) {
+		NOTICE("[STAMP] path request for " + request.destination_hash.toHex().substr(0, 8) + " not sent: its interface has gone");
+		return;
+	}
+	Transport::send_path_request(request.destination_hash, on_interface, request.tag, request.recursive, extension);
+}
+
+static std::string announce_stamp_path(const Bytes& destination_hash) {
+	char path[Type::Reticulum::FILEPATH_MAXSIZE];
+	snprintf(path, sizeof(path), "%s/stamp_%s", Reticulum::_storagepath, destination_hash.toHex().c_str());
+	return path;
+}
+
+static Bytes load_announce_stamp(const Bytes& destination_hash) {
+	Bytes stamp;
+	try {
+		std::string path = announce_stamp_path(destination_hash);
+		if (OS::file_exists(path.c_str())) {
+			OS::read_file(path.c_str(), stamp);
+		}
+	}
+	catch (std::exception& e) {
+		ERROR("[STAMP] could not read an announce stamp: " + std::string(e.what()));
+	}
+	return stamp;
+}
+
+static void save_announce_stamp(const Bytes& destination_hash, const uint8_t stamp[Stamps::STAMP_SIZE]) {
+	try {
+		std::string path = announce_stamp_path(destination_hash);
+		if (OS::write_file(path.c_str(), Bytes(stamp, Stamps::STAMP_SIZE)) != Stamps::STAMP_SIZE) {
+			ERROR("[STAMP] could not save the announce stamp for " + destination_hash.toHex() + "; it is searched for again after a restart");
+		}
+	}
+	catch (std::exception& e) {
+		ERROR("[STAMP] could not save the announce stamp for " + destination_hash.toHex() + ": " + std::string(e.what()));
+	}
+}
+
+static Bytes announce_extension_bytes(const uint8_t stamp[Stamps::STAMP_SIZE]) {
+	uint8_t extension[Stamps::ANNOUNCE_EXTENSION_SIZE];
+	Stamps::announce_extension(stamp, extension);
+	return Bytes(extension, sizeof(extension));
+}
+
 /*
-Requests a path to the destination from the network. If
-another reachable peer on the network knows a path, it
-will announce it.
+Requests a path to the destination from the network for this node. If
+another reachable peer on the network knows a path, it will announce it.
 
 :param destination_hash: A destination hash as *bytes*.
 :param on_interface: If specified, the path request will only be sent on this interface. In normal use, Reticulum handles this automatically, and this parameter should not be used.
 */
-///*static*/ void Transport::request_path(const Bytes& destination_hash, const Interface& on_interface /*= {Type::NONE}*/, const Bytes& tag /*= {}*/, bool recursive /*= false*/) {
 /*static*/ void Transport::request_path(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag /*= {}*/, bool recursive /*= false*/) {
-	Bytes request_tag;
-	if (!tag) {
-		request_tag = Identity::get_random_hash();
-	}
-	else {
-		request_tag = tag;
-	}
+	StampedPathRequest request;
+	request.destination_hash = destination_hash;
+	request.tag = tag ? tag : Identity::get_random_hash();
+	request.interface_hash = on_interface ? on_interface.get_hash() : Bytes();
+	request.recursive = recursive;
+	flatmap_upsert(_path_requests, destination_hash, OS::time());
 
-	Bytes path_request_data;
-	if (true) {
-		path_request_data = destination_hash + _identity.hash() + request_tag;
+	if (destination_hash.size() != Stamps::HASH_SIZE || request.tag.size() != Stamps::HASH_SIZE) {
+		send_path_request(destination_hash, on_interface, request.tag, recursive, {});
+		return;
 	}
-	else {
-		path_request_data = destination_hash + request_tag;
+	if (!path_stamp_searching) {
+		begin_path_stamp(request);
+		return;
+	}
+	for (const StampedPathRequest& waiting : own_requests_waiting) {
+		if (waiting.destination_hash == destination_hash && waiting.interface_hash == request.interface_hash) {
+			return;
+		}
+	}
+	if (own_requests_waiting.size() >= OWN_REQUESTS_WAITING_LIMIT) {
+		NOTICE("[STAMP] " + std::to_string(own_requests_waiting.size()) + " path requests already wait for a stamp; the one for " + destination_hash.toHex().substr(0, 8) + " goes out unstamped");
+		send_path_request(destination_hash, on_interface, request.tag, recursive, {});
+		return;
+	}
+	own_requests_waiting.push_back(request);
+}
+
+/*static*/ void Transport::request_path(const Bytes& destination_hash) {
+	return request_path(destination_hash, {Type::NONE});
+}
+
+// Sends one path request on on_interface (none: every interface), with the
+// stamp extension when there is one. The same bytes go out on every
+// interface a request is sent on.
+/*static*/ void Transport::send_path_request(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag, bool recursive, const Bytes& extension) {
+	Bytes path_request_data = destination_hash + _identity.hash() + tag;
+	if (extension) {
+		path_request_data.append(extension);
 	}
 
 	Destination path_request_dst({Type::NONE}, Type::Destination::OUT, Type::Destination::PLAIN, Type::Transport::APP_NAME, "path.request");
@@ -3685,8 +3832,178 @@ will announce it.
 	flatmap_upsert(_path_requests, destination_hash, OS::time());
 }
 
-/*static*/ void Transport::request_path(const Bytes& destination_hash) {
-	return request_path(destination_hash, {Type::NONE});
+// Sends a path request on for a device, on every interface except back down
+// the backbone it came from.
+/*static*/ void Transport::forward_path_request(const Bytes& destination_hash, const Interface& attached_interface, bool recursive, const Bytes& tag, const Bytes& extension) {
+	// Only skip same-interface forwarding for point-to-point interfaces
+	// (backbone): echoing back to the sender on a point-to-point link is just
+	// noise. Broadcast interfaces (LoRa) reach different nodes when
+	// retransmitted, and any echo is already caught by
+	// _discovery_path_requests / _discovery_pr_tags dedup.
+#if defined(INTERFACES_SET)
+	for (const Interface& interface : _interfaces) {
+#elif defined(INTERFACES_LIST)
+	for (Interface& interface : _interfaces) {
+#elif defined(INTERFACES_MAP)
+	for (auto& [hash, interface] : _interfaces) {
+#endif
+		if (interface == attached_interface && interface.is_backbone()) {
+			TRACE("Transport::path_request: not requesting path back to sender on backbone " + interface.toString());
+		} else {
+			TRACE("Transport::path_request: requesting path on interface " + interface.toString());
+			send_path_request(destination_hash, interface, tag, recursive, extension);
+		}
+	}
+}
+
+// Takes the destination's announce stamp from flash, or starts a search for
+// it. announce_again runs once a search finds it, or the web flasher gives it.
+/*static*/ void Transport::stamp_announces(const Destination& destination, std::function<void()> announce_again, bool search) {
+	if (!destination) { return; }
+	const Bytes& hash = destination.hash();
+	Bytes public_key = destination.identity().get_public_key();
+	const Bytes& name_hash = destination.name_hash();
+	if (hash.size() != Stamps::HASH_SIZE || public_key.size() != Stamps::PUBLIC_KEY_SIZE || name_hash.size() != Stamps::NAME_HASH_SIZE) {
+		ERROR("[STAMP] cannot stamp the announces of " + hash.toHex() + ": unexpected key or hash size");
+		return;
+	}
+	if (destination.announce_stamp()) { return; }
+	for (const AnnounceStampJob& waiting : announce_stamps_waiting) {
+		if (waiting.destination.hash() == hash) { return; }
+	}
+	for (const AnnounceStampJob& unsearched : announce_stamps_unsearched) {
+		if (unsearched.destination.hash() == hash) { return; }
+	}
+
+	AnnounceStampJob job;
+	job.destination = destination;
+	Stamps::announce_material(hash.data(), public_key.data(), name_hash.data(), job.material);
+	job.announce_again = announce_again;
+
+	// The material holds the public key, so a stamp saved for an earlier
+	// identity is not worth 25 here and is searched for again.
+	Bytes saved = load_announce_stamp(hash);
+	if (saved.size() == Stamps::STAMP_SIZE
+	    && Stamps::worth(job.material, sizeof(job.material), saved.data(), Stamps::WORTH_25)) {
+		job.destination.announce_stamp(announce_extension_bytes(saved.data()));
+		NOTICE("[STAMP] announce stamp for " + hash.toHex() + " read from flash");
+		return;
+	}
+	if (!search) {
+		NOTICE("[STAMP] no announce stamp yet for " + hash.toHex() + "; not searched for while it doesn't announce");
+		announce_stamps_unsearched.push_back(job);
+		return;
+	}
+	NOTICE("[STAMP] searching for an announce stamp for " + hash.toHex() + "; its announces go out unstamped until it is found");
+	announce_stamps_waiting.push_back(job);
+}
+
+/*static*/ std::vector<Bytes> Transport::announce_stamps_needed() {
+	std::vector<Bytes> materials;
+	for (const std::deque<AnnounceStampJob>* jobs : {&announce_stamps_waiting, &announce_stamps_unsearched}) {
+		for (const AnnounceStampJob& job : *jobs) {
+			materials.push_back(Bytes(job.material, sizeof(job.material)));
+		}
+	}
+	return materials;
+}
+
+// Takes the stamp only if it is worth 25 for a destination that waits for
+// one; otherwise nothing changes and any search goes on.
+/*static*/ uint8_t Transport::give_announce_stamp(const Bytes& destination_hash, const uint8_t* stamp) {
+	std::deque<AnnounceStampJob>* jobs = nullptr;
+	size_t index = 0;
+	for (std::deque<AnnounceStampJob>* list : {&announce_stamps_waiting, &announce_stamps_unsearched}) {
+		for (size_t i = 0; i < list->size() && jobs == nullptr; i++) {
+			if ((*list)[i].destination.hash() == destination_hash) { jobs = list; index = i; }
+		}
+	}
+	uint8_t answer = Stamps::Exchange::answer(jobs ? (*jobs)[index].material : nullptr, stamp);
+	if (answer == Stamps::Exchange::ANSWER_NOT_WAITING) {
+		NOTICE("[STAMP] refused a stamp given over USB serial for " + destination_hash.toHex() + ": no own announce there waits for one");
+		return answer;
+	}
+	if (answer != Stamps::Exchange::ANSWER_ACCEPTED) {
+		NOTICE("[STAMP] refused a stamp given over USB serial for " + destination_hash.toHex() + ": not worth 25");
+		return answer;
+	}
+
+	if (jobs == &announce_stamps_waiting && index == 0 && announce_stamp_searching) {
+		Stamps::Worker::cancel(Stamps::Worker::ANNOUNCE);
+		announce_stamp_searching = false;
+	}
+	AnnounceStampJob job = (*jobs)[index];
+	jobs->erase(jobs->begin() + index);
+	save_announce_stamp(destination_hash, stamp);
+	job.destination.announce_stamp(announce_extension_bytes(stamp));
+	if (job.announce_again) {
+		NOTICE("[STAMP] announce stamp for " + destination_hash.toHex() + " given over USB serial; announcing again");
+		job.announce_again();
+	}
+	else {
+		NOTICE("[STAMP] announce stamp for " + destination_hash.toHex() + " given over USB serial; kept for when it announces");
+	}
+	return answer;
+}
+
+// From every loop() pass: sends path requests whose stamp is found or whose
+// search gave up, starts the next search, and keeps announce stamps going.
+/*static*/ void Transport::stamp_jobs() {
+	uint8_t stamp[Stamps::STAMP_SIZE];
+	uint64_t tries = 0;
+
+	if (path_stamp_searching) {
+		uint32_t elapsed = millis() - path_stamp_started_ms;
+		const std::string what = "own path request for " + path_stamp_request.destination_hash.toHex().substr(0, 8);
+		if (Stamps::Worker::take(Stamps::Worker::PATH_REQUEST, stamp, tries)) {
+			path_stamp_searching = false;
+			NOTICE("[STAMP] " + what + " stamped in " + std::to_string(elapsed) + " ms, " + std::to_string(tries) + " tries (" + std::to_string(tries_per_second(tries, elapsed)) + "/s)");
+			uint8_t extension[Stamps::PATH_REQUEST_EXTENSION_SIZE];
+			Stamps::path_request_extension(stamp, extension);
+			send_waiting_path_request(path_stamp_request, Bytes(extension, sizeof(extension)));
+		}
+		else if (elapsed >= PATH_STAMP_GIVE_UP_MS) {
+			tries = Stamps::Worker::tries(Stamps::Worker::PATH_REQUEST);
+			Stamps::Worker::cancel(Stamps::Worker::PATH_REQUEST);
+			path_stamp_searching = false;
+			WARNING("[STAMP] " + what + ": no stamp in " + std::to_string(elapsed) + " ms, " + std::to_string(tries) + " tries; it goes on unstamped");
+			send_waiting_path_request(path_stamp_request, {});
+		}
+	}
+	if (!path_stamp_searching && !own_requests_waiting.empty()) {
+		StampedPathRequest next = own_requests_waiting.front();
+		own_requests_waiting.pop_front();
+		begin_path_stamp(next);
+	}
+
+	if (announce_stamp_searching) {
+		uint32_t elapsed = millis() - announce_stamp_started_ms;
+		AnnounceStampJob& job = announce_stamps_waiting.front();
+		if (Stamps::Worker::take(Stamps::Worker::ANNOUNCE, stamp, tries)) {
+			announce_stamp_searching = false;
+			NOTICE("[STAMP] announce stamp for " + job.destination.hash().toHex() + " found in " + std::to_string(elapsed / 1000) + " s, " + std::to_string(tries) + " tries (" + std::to_string(tries_per_second(tries, elapsed)) + "/s); announcing again");
+			save_announce_stamp(job.destination.hash(), stamp);
+			job.destination.announce_stamp(announce_extension_bytes(stamp));
+			std::function<void()> announce_again = job.announce_again;
+			announce_stamps_waiting.pop_front();
+			if (announce_again) { announce_again(); }
+		}
+		else if (millis() - announce_stamp_progress_ms >= ANNOUNCE_STAMP_PROGRESS_MS) {
+			announce_stamp_progress_ms = millis();
+			tries = Stamps::Worker::tries(Stamps::Worker::ANNOUNCE);
+			NOTICE("[STAMP] announce stamp for " + job.destination.hash().toHex() + ": " + std::to_string(tries) + " tries in " + std::to_string(elapsed / 1000) + " s (" + std::to_string(tries_per_second(tries, elapsed)) + "/s)");
+		}
+	}
+	if (!announce_stamp_searching && !announce_stamps_waiting.empty()) {
+		const AnnounceStampJob& job = announce_stamps_waiting.front();
+		Bytes start = Cryptography::random(Stamps::STAMP_SIZE);
+		Stamps::Worker::begin(Stamps::Worker::ANNOUNCE, job.material, sizeof(job.material), start.data(), Stamps::WORTH_25);
+		announce_stamp_searching = true;
+		announce_stamp_started_ms = millis();
+		announce_stamp_progress_ms = announce_stamp_started_ms;
+	}
+
+	Stamps::Worker::loop();
 }
 
 /*static*/ void Transport::path_request_handler(const Bytes& data, const Packet& packet) {
@@ -3730,12 +4047,19 @@ will announce it.
 					// CBA ACCUMULATES
 					_discovery_pr_tags.insert(unique_tag);
 
+					// A stamped request's extension goes on with it unchanged.
+					Bytes extension;
+					if (Stamps::path_request_stamped(data.data(), data.size())) {
+						extension = data.mid(Stamps::PATH_REQUEST_SIZE);
+					}
+
 					path_request(
 						destination_hash,
 						false,
 						packet.receiving_interface(),
 						requesting_transport_instance,
-						tag_bytes
+						tag_bytes,
+						extension
 					);
 				}
 				else {
@@ -3752,7 +4076,7 @@ will announce it.
 	}
 }
 
-/*static*/ void Transport::path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id /*= {}*/, const Bytes& tag /*= {}*/) {
+/*static*/ void Transport::path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id /*= {}*/, const Bytes& tag /*= {}*/, const Bytes& extension /*= {}*/) {
 	TRACE("Transport::path_request");
 	bool should_search_for_unknown = false;
 	std::string interface_str;
@@ -3885,13 +4209,6 @@ will announce it.
 			DEBUG("There is already a waiting path request for destination " + destination_hash.toHex() + " on behalf of path request" + interface_str);
 		}
 		else {
-			// Forward path request on all interfaces.
-			// Only skip same-interface forwarding for point-to-point
-			// interfaces (backbone) — echoing back to the sender on a
-			// point-to-point link is just noise.  Broadcast interfaces
-			// (LoRa) reach different nodes when retransmitted, and any
-			// echo is already caught by _discovery_path_requests /
-			// _discovery_pr_tags dedup.
 			DEBUG("Attempting to discover unknown path to destination " + destination_hash.toHex() + " on behalf of path request" + interface_str);
 
 #if defined(FIREWALL_MODE)
@@ -3909,20 +4226,16 @@ will announce it.
 			const bool recursive = true;
 #endif
 
-#if defined(INTERFACES_SET)
-			for (const Interface& interface : _interfaces) {
-#elif defined(INTERFACES_LIST)
-			for (Interface& interface : _interfaces) {
-#elif defined(INTERFACES_MAP)
-			for (auto& [hash, interface] : _interfaces) {
-#endif
-				if (interface == attached_interface && interface.is_backbone()) {
-					TRACE("Transport::path_request: not requesting path back to sender on backbone " + interface.toString());
-				} else {
-					TRACE("Transport::path_request: requesting path on interface " + interface.toString());
-					request_path(destination_hash, interface, tag, recursive);
-				}
+			// RETICULUM_BEHAVIOUR.md §10.2: a request goes on as it came, with
+			// the stamp it brought or without one. RTNode does no proof of
+			// work for other devices.
+			if (extension) {
+				NOTICE("[STAMP] forwarded path request for " + destination_hash.toHex().substr(0, 8) + " keeps the stamp it came with");
 			}
+			else {
+				NOTICE("[STAMP] forwarded path request for " + destination_hash.toHex().substr(0, 8) + " came unstamped and goes on unstamped");
+			}
+			forward_path_request(destination_hash, attached_interface, recursive, tag, extension);
 
 			remember_asker(destination_hash, attached_interface);
 		}

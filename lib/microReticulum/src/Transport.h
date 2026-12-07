@@ -413,7 +413,18 @@ namespace RNS {
 		static void request_path(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag = {}, bool recursive = false);
 		static void request_path(const Bytes& destination_hash);
 		static void path_request_handler(const Bytes& data, const Packet& packet);
-		static void path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id = {}, const Bytes& tag = {});
+		static void path_request(const Bytes& destination_hash, bool is_from_local_client, const Interface& attached_interface, const Bytes& requestor_transport_id = {}, const Bytes& tag = {}, const Bytes& extension = {});
+		// Stamps on path requests and own announces (RETICULUM_BEHAVIOUR.md §10).
+		static void send_path_request(const Bytes& destination_hash, const Interface& on_interface, const Bytes& tag, bool recursive, const Bytes& extension);
+		static void forward_path_request(const Bytes& destination_hash, const Interface& attached_interface, bool recursive, const Bytes& tag, const Bytes& extension);
+		// search false: an announce that doesn't go out now. Its stamp is not
+		// searched for, but the web flasher can give one (StampExchange.h).
+		static void stamp_announces(const Destination& destination, std::function<void()> announce_again, bool search = true);
+		static void stamp_jobs();
+		// The stamp materials of own announces that have no stamp yet.
+		static std::vector<Bytes> announce_stamps_needed();
+		// A stamp the web flasher found. Returns a StampExchange.h answer.
+		static uint8_t give_announce_stamp(const Bytes& destination_hash, const uint8_t* stamp);
 		static bool detach_interfaces();
 		static void drop_announce_queues();
 		static bool announce_cap_allows(const Interface& interface, const Packet& announce, double now);

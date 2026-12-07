@@ -388,6 +388,8 @@
 
   <!-- Result -->
   <div id="detect-status" style="display:none; margin-bottom: 2.2rem"></div>
+  <!-- Stamps for the board's announces, given after flashing (stamp-flasher.js) -->
+  <div id="stamp-status" style="display:none; margin-bottom: 2.2rem"></div>
 
   <!-- Requirements -->
   <section class="step">
@@ -432,6 +434,7 @@
 
 <script type="module">
   import { ESPLoader, Transport } from 'https://unpkg.com/esptool-js@0.4.6/bundle.js';
+  import { giveStamps } from './stamp-flasher.js';
 
   // ── Firmware config ────────────────────────────────────────────────────────
   const REPO = 'jrl290/RTNode-HeltecV4';
@@ -549,6 +552,7 @@
   const modeUpdate   = document.getElementById('mode-update');
   const modeFull     = document.getElementById('mode-full');
   const detectStatus = document.getElementById('detect-status');
+  const stampStatus  = document.getElementById('stamp-status');
   const progressWrap = document.getElementById('progress-wrap');
   const progressFill = document.getElementById('progress-fill');
   const progressPct  = document.getElementById('progress-pct');
@@ -561,6 +565,8 @@
   let loader     = null;
   let detectedFw = null;
   let detectedR8 = false;
+  let portInfo   = null;
+  let stampRun   = null;
 
   const UPDATE_DESC = 'Writes only the application region (0x10000). ' +
     'Bootloader, partition table, and all saved settings (LoRa config, identity, WiFi) are left untouched.';
@@ -587,6 +593,14 @@
     detectStatus.style.display = 'block';
     detectStatus.innerHTML = `<div class="detect-badge ${kind}">${html}</div>`;
   }
+  function setStampStatus(kind, html) {
+    stampStatus.style.display = 'block';
+    stampStatus.innerHTML = `<div class="detect-badge ${kind}">${html}</div>`;
+  }
+  async function stopStamps() {
+    if (stampRun) { await stampRun.stop(); stampRun = null; }
+    stampStatus.style.display = 'none';
+  }
   function setProgress(pct) {
     progressWrap.style.display = 'block';
     progressFill.style.width = pct + '%';
@@ -611,6 +625,7 @@
       setBadge('err', '&#10007; Web Serial not supported &mdash; use Chrome or Edge');
       return;
     }
+    await stopStamps();
     await doDisconnect();
     flashBtn.disabled = true;
     progressWrap.style.display = 'none';
@@ -620,6 +635,7 @@
 
     try {
       const port = await navigator.serial.requestPort();
+      portInfo   = port.getInfo();
       transport  = new Transport(port, false);
       setBadge('info', '&#9881; Connecting&hellip;');
       log('Connecting to device...');
@@ -737,6 +753,11 @@
       await loader.hardReset();
       setBadge('ok', '&#10003; Done! Device is rebooting.');
       await doDisconnect();
+      stampRun = giveStamps(portInfo, {
+        show: setStampStatus, log,
+        setup: 'the board is in setup mode. Join its WiFi network RTNode-Setup and save its settings; ' +
+               'it then restarts, and this page gives it its stamps.',
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log('Error: ' + msg);

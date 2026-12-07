@@ -255,6 +255,10 @@ Packet Destination::announce(const Bytes& app_data, bool path_response, const In
         if (new_app_data.empty() && !_object->_default_app_data.empty()) {
 			new_app_data = _object->_default_app_data;
 		}
+		// After any app data, inside the signature (RETICULUM_BEHAVIOUR.md §10.3).
+		if (!_object->_announce_stamp.empty()) {
+			new_app_data.append(_object->_announce_stamp);
+		}
 
 		Bytes signed_data;
 		//TRACE("Destination::announce: hash:         " + _object->_hash.toHex());
