@@ -35,7 +35,7 @@
   "requests": [
    {
     "case": "stamped",
-    "why": "RTNode's own request, or one it stamped for a device",
+    "why": "RTNode's own request",
     "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
     "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
     "stock_1_6_2_takes_it": true

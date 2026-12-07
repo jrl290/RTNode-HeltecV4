@@ -249,7 +249,7 @@ def build():
 
     pr_cases = (
         ("stamped", dest + node_id + tag + ext, True,
-         "RTNode's own request, or one it stamped for a device"),
+         "RTNode's own request"),
         ("relayed", dest + relay_id + tag + ext, True,
          "the same stamp sent on by another node: the transport id is not stamped"),
         ("unstamped", dest + node_id + tag, False,

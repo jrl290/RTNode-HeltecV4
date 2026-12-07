@@ -3634,13 +3634,13 @@ Deregisters an announce handler.
 }
 // ─── Stamps (RETICULUM_BEHAVIOUR.md §10) ─────────────────────────────────────
 //
-// Path requests: a request RTNode sends on keeps the stamp it came with. One
-// that came without, and every request of RTNode's own, gets a stamp worth
-// 15.8 over destination hash and tag, found by one search at a time. Own
-// requests wait their turn; a device's request that comes while a search
-// runs goes on unstamped. A request goes out once its stamp is found, or
-// unstamped after 15 s: a 1.6.2 node that dropped it unstamped would drop
-// the stamped one with the same tag as a duplicate.
+// Path requests: a request RTNode sends on for a device keeps the stamp it
+// came with, and one that came without goes on without; RTNode does no proof
+// of work for others. Every request of RTNode's own gets a stamp worth 15.8
+// over destination hash and tag, found by one search at a time; the others
+// wait their turn. A request goes out once its stamp is found, or unstamped
+// after 15 s: a 1.6.2 node that dropped it unstamped would drop the stamped
+// one with the same tag as a duplicate.
 //
 // Own announces: each destination's stamp, worth 25, is found once in the
 // background and kept in flash under the destination hash. Until then its
@@ -3658,10 +3658,8 @@ namespace {
 struct StampedPathRequest {
 	Bytes destination_hash;
 	Bytes tag;
-	// An own request: the interface it goes on, or none for every interface.
-	// One sent on for a device: the interface it came in on.
+	// The interface it goes on, or none for every interface.
 	Bytes interface_hash;
-	bool forwarded = false;
 	bool recursive = false;
 };
 
@@ -3699,13 +3697,6 @@ static void begin_path_stamp(const StampedPathRequest& request) {
 }
 
 static void send_waiting_path_request(const StampedPathRequest& request, const Bytes& extension) {
-	if (request.forwarded) {
-		// The asker may have gone meanwhile; the request still goes on for
-		// any others waiting on the same destination.
-		Interface attached = Transport::find_interface_from_hash(request.interface_hash);
-		Transport::forward_path_request(request.destination_hash, attached, request.recursive, request.tag, extension);
-		return;
-	}
 	if (!request.interface_hash) {
 		Transport::send_path_request(request.destination_hash, {Type::NONE}, request.tag, request.recursive, extension);
 		return;
@@ -3902,7 +3893,7 @@ another reachable peer on the network knows a path, it will announce it.
 
 	if (path_stamp_searching) {
 		uint32_t elapsed = millis() - path_stamp_started_ms;
-		const std::string what = std::string(path_stamp_request.forwarded ? "forwarded" : "own") + " path request for " + path_stamp_request.destination_hash.toHex().substr(0, 8);
+		const std::string what = "own path request for " + path_stamp_request.destination_hash.toHex().substr(0, 8);
 		if (Stamps::Worker::take(Stamps::Worker::PATH_REQUEST, stamp, tries)) {
 			path_stamp_searching = false;
 			NOTICE("[STAMP] " + what + " stamped in " + std::to_string(elapsed) + " ms, " + std::to_string(tries) + " tries (" + std::to_string(tries_per_second(tries, elapsed)) + "/s)");
@@ -4174,25 +4165,16 @@ another reachable peer on the network knows a path, it will announce it.
 			const bool recursive = true;
 #endif
 
-			// RETICULUM_BEHAVIOUR.md §10.2: a stamped request keeps its
-			// stamp; an unstamped one is stamped under its own tag when no
-			// other search runs, and otherwise goes on unstamped.
+			// RETICULUM_BEHAVIOUR.md §10.2: a request goes on as it came, with
+			// the stamp it brought or without one. RTNode does no proof of
+			// work for other devices.
 			if (extension) {
-				forward_path_request(destination_hash, attached_interface, recursive, tag, extension);
-			}
-			else if (!path_stamp_searching && destination_hash.size() == Stamps::HASH_SIZE && tag.size() == Stamps::HASH_SIZE) {
-				StampedPathRequest request;
-				request.destination_hash = destination_hash;
-				request.tag = tag;
-				request.interface_hash = attached_interface.get_hash();
-				request.forwarded = true;
-				request.recursive = recursive;
-				begin_path_stamp(request);
+				NOTICE("[STAMP] forwarded path request for " + destination_hash.toHex().substr(0, 8) + " keeps the stamp it came with");
 			}
 			else {
-				NOTICE("[STAMP] forwarded path request for " + destination_hash.toHex().substr(0, 8) + " goes on unstamped: " + (path_stamp_searching ? "another search is running" : "its tag is not 16 bytes"));
-				forward_path_request(destination_hash, attached_interface, recursive, tag, {});
+				NOTICE("[STAMP] forwarded path request for " + destination_hash.toHex().substr(0, 8) + " came unstamped and goes on unstamped");
 			}
+			forward_path_request(destination_hash, attached_interface, recursive, tag, extension);
 
 			remember_asker(destination_hash, attached_interface);
 		}

@@ -291,10 +291,15 @@ Other radios than the SX1262 send as before.
 
 ## 10. Stamps (Reticulum 1.6)
 
-*Code: `Transport::request_path()`, `Transport::path_request_handler()` and
-`Transport::path_request()` in `Transport.cpp`; the probe announce in
-`Transport::start()`; `Advertise.h`. Vectors: `tests/vectors/stamp_vectors.json`,
-made with stock Reticulum 1.6.2 by `tests/vectors/make_stamp_vectors.py`.*
+*Code: `lib/microReticulum/src/Stamps.h` (targets, extensions, the search) and
+`StampWorker.cpp` (where searches run); `Transport::request_path()`,
+`Transport::path_request_handler()`, `Transport::path_request()`,
+`Transport::stamp_jobs()` and `Transport::stamp_announces()` in
+`Transport.cpp`; the probe announce in `Transport::start()`;
+`Destination::announce()`; `Advertise.h`. Vectors:
+`tests/vectors/stamp_vectors.json`, made with stock Reticulum 1.6.2 by
+`tests/vectors/make_stamp_vectors.py`, checked by
+`tests/native/test_stamps.cpp`. Bench: `tests/bench_stamps.py`.*
 
 James, 2026-12-06 ("Yes, start it"). From Reticulum 1.6.2, stock nodes ask
 proof of work, a *stamp*, on announces and path requests, and with their
@@ -302,9 +307,9 @@ default settings they drop those that come without one. Their settings can
 make the rule stricter but not switch it off. RTNode already passes stamps on
 untouched: it relays and caches announces as the bytes it received, so their
 stamps go with them, and it relays link requests byte for byte. What it lacks
-is stamps on what it makes itself: its own path requests, the path requests
-it sends on for others, and its own announces. A 1.6.2 node drops all of
-these today.
+is stamps on its own path requests, the stamps on the path requests it sends
+on for others (it drops them today, because it rebuilds each request it sends
+on), and stamps on its own announces. A 1.6.2 node drops all of these today.
 
 ### 10.1 What a stamp is worth
 
@@ -356,17 +361,16 @@ RTNode:
   When RTNode sends such a request on, it keeps the tag and puts the received
   extension after it, unchanged. It does not check the stamp's worth; a
   1.6.2 node further on does that.
-- **Stamps its own requests.** Every request RTNode makes for itself gets a
-  stamp worth 15.8 over the destination hash and its own new tag.
-- **Stamps the unstamped requests it sends on, one at a time.** A request
-  that came without a stamp, from a device on LoRa, Bluetooth or the LAN or
-  from a node on an older Reticulum, is stamped by RTNode with the request's
-  own tag before it goes on, so the device can find paths through 1.6.2 nodes
-  on the uplink. This is RTNode's own choice: a stock 1.6.2 node sends such a
-  request on with the zero extension above, and the next 1.6.2 node drops it.
-  To bound the work a flood of unstamped requests can cause, only one stamp
-  search runs at a time. RTNode's own requests wait their turn. A device's
-  request that arrives while a search runs goes on unstamped, as today.
+- **Sends on an unstamped request unstamped.** A request that came without a
+  stamp, from a device on LoRa, Bluetooth or the LAN or from a node on an
+  older Reticulum, goes on as today: 48 bytes, with no extension. RTNode does
+  no proof of work for other devices. James, 2026-12-06: "I don't think we can
+  allow RTNode to stamp path requests for the devices behind it. RTNode is an
+  ESP32. I doubt it has the processing power to run stamps for just anyone".
+  A device must stamp its own requests to find paths through 1.6.2 nodes.
+- **Stamps its own requests, one at a time.** Every request RTNode makes for
+  itself gets a stamp worth 15.8 over the destination hash and its own new
+  tag. One search runs at a time; the next request waits its turn.
 - **Gives up after 15 seconds.** A search that has found no stamp in 15
   seconds stops, and the request goes on unstamped (48 bytes), as today.
   Stock nodes use the same bound.
@@ -376,9 +380,9 @@ RTNode:
   without a stamp, and keeps passing unstamped traffic from devices and older
   nodes, as today.
 
-A request is sent only once its stamp is found (or the search gives up),
-because a 1.6.2 node that has dropped an unstamped request also drops the
-stamped one with the same tag as a duplicate.
+RTNode sends its own request only once its stamp is found (or the search
+gives up), because a 1.6.2 node that has dropped an unstamped request also
+drops the stamped one with the same tag as a duplicate.
 
 ### 10.3 RTNode's own announces
 
