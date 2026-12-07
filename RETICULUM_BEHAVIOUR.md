@@ -288,3 +288,173 @@ spreading factor, a minimum of 10). A check that gives no result within
 500 ms counts as having heard something. Each check that hears a
 transmission logs `[LoRa] TX BLOCKED: CAD heard a transmission under way`.
 Other radios than the SX1262 send as before.
+
+## 10. Stamps (Reticulum 1.6)
+
+*Code: `Transport::request_path()`, `Transport::path_request_handler()` and
+`Transport::path_request()` in `Transport.cpp`; the probe announce in
+`Transport::start()`; `Advertise.h`. Vectors: `tests/vectors/stamp_vectors.json`,
+made with stock Reticulum 1.6.2 by `tests/vectors/make_stamp_vectors.py`.*
+
+James, 2026-12-06 ("Yes, start it"). From Reticulum 1.6.2, stock nodes ask
+proof of work, a *stamp*, on announces and path requests, and with their
+default settings they drop those that come without one. Their settings can
+make the rule stricter but not switch it off. RTNode already passes stamps on
+untouched: it relays and caches announces as the bytes it received, so their
+stamps go with them, and it relays link requests byte for byte. What it lacks
+is stamps on what it makes itself: its own path requests, the path requests
+it sends on for others, and its own announces. A 1.6.2 node drops all of
+these today.
+
+### 10.1 What a stamp is worth
+
+A stamp is 14 bytes, chosen freely. It is checked against some *material*,
+which differs for announces and path requests (below). Take the SHA-256 of the
+material followed by the stamp, and read the 32-byte result as one unsigned
+big-endian number, the *product*. A stamp is worth a cost when its product is
+no greater than that cost's target:
+
+| Cost | Used for | Target (32 bytes, big-endian) |
+|---|---|---|
+| 25 | what RTNode makes its announce stamps worth | `0000008000000000000000000000000000000000000000000000000000000000` (2^231) |
+| 23.5 | what a 1.6.2 node asks of an announce by default | `0000016a09e66780000000000000000000000000000000000000000000000000` |
+| 15.8 | what a path request stamp is made worth, and what a 1.6.2 node asks | `000125e857118000000000000000000000000000000000000000000000000000` |
+
+RTNode only makes stamps, so it needs the targets for 25 and 15.8 and nothing
+else. For any other cost c: let p = floor(256·c + 0.5), held between 0 and
+25600; write 65536 − p as 256·i + f with 0 ≤ f < 256; the target is
+floor(r·2^i / 2^33), where r is the largest whole number whose 256th power is
+at most 2^(8448+f). The vectors give the three targets above, and the script
+computes them this way.
+
+Making a stamp means trying candidates until one is worth the cost. On
+average a cost of c takes about 2^c tries: about 57,000 for 15.8 and about
+33.5 million for 25.
+
+### 10.2 Path requests
+
+A path request is a data packet, header type 1, broadcast, to the plain
+destination `rnstransport.path.request`. Its data is the destination hash
+(16 bytes), the identity hash of the node sending it (16), and a tag (16). A
+stamped request adds a 16-byte *extension*: the byte `C1`, the byte `00`,
+then the 14-byte stamp, for 64 bytes in all.
+
+The stamp's material is the destination hash followed by the tag (32 bytes),
+and it is made worth 15.8. The sender's identity hash is not stamped, so a
+node that sends a request on, with its own identity hash in place of the
+first sender's, keeps the stamp valid as long as it keeps the tag.
+
+With its default settings a 1.6.2 node takes a request only if it is 64 bytes
+long, byte 48 is `C1` and the stamp is worth 15.8 over destination hash and
+tag. It drops a 48-byte request without an extension. When a 1.6.2 node sends
+on a request that came to it without a stamp, it adds an extension of `C1`,
+`FF` and 14 zero bytes, which other 1.6.2 nodes also drop.
+
+RTNode:
+- **Sends on a stamped request with its stamp.** A request it received
+  counts as stamped when it is 64 bytes and bytes 48 and 49 are `C1 00`.
+  When RTNode sends such a request on, it keeps the tag and puts the received
+  extension after it, unchanged. It does not check the stamp's worth; a
+  1.6.2 node further on does that.
+- **Stamps its own requests.** Every request RTNode makes for itself gets a
+  stamp worth 15.8 over the destination hash and its own new tag.
+- **Stamps the unstamped requests it sends on, one at a time.** A request
+  that came without a stamp, from a device on LoRa, Bluetooth or the LAN or
+  from a node on an older Reticulum, is stamped by RTNode with the request's
+  own tag before it goes on, so the device can find paths through 1.6.2 nodes
+  on the uplink. This is RTNode's own choice: a stock 1.6.2 node sends such a
+  request on with the zero extension above, and the next 1.6.2 node drops it.
+  To bound the work a flood of unstamped requests can cause, only one stamp
+  search runs at a time. RTNode's own requests wait their turn. A device's
+  request that arrives while a search runs goes on unstamped, as today.
+- **Gives up after 15 seconds.** A search that has found no stamp in 15
+  seconds stops, and the request goes on unstamped (48 bytes), as today.
+  Stock nodes use the same bound.
+- **Stamps a request once.** The same 64 bytes go out on every interface the
+  request is sent on.
+- **Checks nothing it receives.** RTNode takes and answers requests with or
+  without a stamp, and keeps passing unstamped traffic from devices and older
+  nodes, as today.
+
+A request is sent only once its stamp is found (or the search gives up),
+because a 1.6.2 node that has dropped an unstamped request also drops the
+stamped one with the same tag as a duplicate.
+
+### 10.3 RTNode's own announces
+
+RTNode announces some destinations of its own, with its transport identity:
+the probe responder (`rnstransport.probe`, when it is turned on), interface
+discovery adverts (`rnstransport.discovery.interface`, §5), and path responses
+for these when a node asks for a path to them. Each needs a stamp.
+
+The stamp goes in an 18-byte extension at the end of the announce's app data,
+after any app data the announce already carries (for a discovery advert,
+after the advert's own 32-byte stamp), and the announce's signature covers it
+like the rest of the app data:
+
+| Bytes | Value |
+|---|---|
+| 0 | `C1` |
+| 1 | `00` |
+| 2–15 | the stamp (14 bytes) |
+| 16–17 | the link cost the destination asks, `00 00` for none; RTNode asks none |
+
+The stamp's material is the destination hash (16 bytes), the identity's
+public key (64: X25519 then Ed25519) and the destination's name hash (10), 90
+bytes in all, and RTNode makes it worth 25. A 1.6.2 node checks it, then
+removes the extension, so what it hands on as app data is what the announce
+carried before the extension was added.
+
+The material holds nothing that changes between announces, so one stamp
+serves a destination for good:
+- **Search once, keep it in flash.** Find each destination's stamp once, in
+  the background, and keep it in flash, stored under the destination hash so
+  that a new identity searches again.
+- **Announce as today until it is found.** Until a destination's stamp is
+  found, its announces go out without one, as today; older nodes take them
+  and 1.6.2 nodes drop them. When the stamp is found, announce the
+  destination again at once.
+- **Path responses too.** Path responses for these destinations carry the
+  same extension.
+
+Nodes older than 1.6 read a discovery advert's own stamp from the last 32
+bytes of its app data. With the extension at the end they will refuse
+RTNode's adverts once they are stamped, as they refuse the adverts of stock
+1.6.2 nodes.
+
+### 10.4 What does not change
+
+- Announces RTNode relays or answers path requests with from its cache keep
+  their bytes, stamp included.
+- Link requests: RTNode relays them byte for byte. On 1.6 a link request's
+  proof of work is its own key, so there is nothing to keep. RTNode makes no
+  link requests of its own, and its destinations ask no link cost, so links
+  to them need no stamp.
+- RTNode drops nothing for lacking a stamp.
+
+### 10.5 Searching without holding up the radio
+
+A search must never hold up LoRa, TCP or Bluetooth. The interface discovery
+stamp in `Advertise.h` already runs a slice per `loop()` pass; stamp
+searches follow the same rule, or run in a task of their own at low
+priority. Measure on the board how many tries a second a search makes, and
+log the time each search took.
+
+### 10.6 Vectors
+
+`tests/vectors/stamp_vectors.json` holds, from stock Reticulum 1.6.2:
+- `stamp_targets`: the three targets above.
+- `path_request_stamp`: a request stamped worth 15.8 for a fixed destination
+  and tag, sent by RTNode's test identity, and these cases, each with the data
+  and the whole packet, and whether a 1.6.2 node with default settings takes
+  it: `stamped` (taken), `relayed` (the same extension under another node's
+  identity hash, taken), `unstamped` (48 bytes, dropped), `placeholder` (the
+  zero extension, dropped), `weak` (a stamp worth 10 but not 15.8, dropped)
+  and `other-tag` (the stamp under another tag, dropped).
+- `announce_stamp`: RTNode's test identity, and for the probe and discovery
+  destinations their material, a stamp worth 25, the extension and whole
+  announces: the announce (taken), a path response for the probe (taken) and
+  the same announce without a stamp (dropped).
+
+`make_stamp_vectors.py --check` checks the file against this section without
+Reticulum installed.

@@ -1,0 +1,148 @@
+{
+ "stamp_targets": {
+  "pins": "10.1 worth",
+  "examples": [
+   {
+    "cost": 25.0,
+    "fixed_point": 6400,
+    "target": "0000008000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "cost": 23.5,
+    "fixed_point": 6016,
+    "target": "0000016a09e66780000000000000000000000000000000000000000000000000"
+   },
+   {
+    "cost": 15.8,
+    "fixed_point": 4045,
+    "target": "000125e857118000000000000000000000000000000000000000000000000000"
+   }
+  ]
+ },
+ "path_request_stamp": {
+  "pins": "10.2 path requests",
+  "path_request_destination": "6b9f66014d9853faab220fba47d02761",
+  "destination_hash": "e7f6feca36380529db31a7a7fd2407c5",
+  "node_identity_hash": "672393f280acb5aa281348179273f522",
+  "tag": "b09079bfb8597f5f65a635f298e354b0",
+  "material": "e7f6feca36380529db31a7a7fd2407c5b09079bfb8597f5f65a635f298e354b0",
+  "stamp": "8fcfb688a31a000000000000ff1b",
+  "product": "000094cdc915a3241090a8a1d5aeab5febb6aaed50175340fe44b46772177a91",
+  "made_worth": 15.8,
+  "candidates_tried": 65308,
+  "weak_stamp": "af93a9927fe40000000000000bea",
+  "weak_product": "0034bca8474cf76c07530ed0db8f59542a77e12846caa8832fd8783023ceb5d7",
+  "requests": [
+   {
+    "case": "stamped",
+    "why": "RTNode's own request, or one it stamped for a device",
+    "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
+    "stock_1_6_2_takes_it": true
+   },
+   {
+    "case": "relayed",
+    "why": "the same stamp sent on by another node: the transport id is not stamped",
+    "data": "e7f6feca36380529db31a7a7fd2407c5d351c3acf8632304c2c269a440e08387b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5d351c3acf8632304c2c269a440e08387b09079bfb8597f5f65a635f298e354b0c1008fcfb688a31a000000000000ff1b",
+    "stock_1_6_2_takes_it": true
+   },
+   {
+    "case": "unstamped",
+    "why": "a request without an extension, as RTNode sends today",
+    "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0",
+    "stock_1_6_2_takes_it": false
+   },
+   {
+    "case": "placeholder",
+    "why": "the marker that stock 1.6.2 puts on an unstamped request it sends on",
+    "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1ff0000000000000000000000000000",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c1ff0000000000000000000000000000",
+    "stock_1_6_2_takes_it": false
+   },
+   {
+    "case": "weak",
+    "why": "a stamp worth 10.0 but not 15.8",
+    "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c100af93a9927fe40000000000000bea",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f522b09079bfb8597f5f65a635f298e354b0c100af93a9927fe40000000000000bea",
+    "stock_1_6_2_takes_it": false
+   },
+   {
+    "case": "other-tag",
+    "why": "the stamp moved to another tag: the tag is stamped",
+    "data": "e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f52273fdd94513638837dbb8c8815d6ef044c1008fcfb688a31a000000000000ff1b",
+    "raw": "08006b9f66014d9853faab220fba47d0276100e7f6feca36380529db31a7a7fd2407c5672393f280acb5aa281348179273f52273fdd94513638837dbb8c8815d6ef044c1008fcfb688a31a000000000000ff1b",
+    "stock_1_6_2_takes_it": false
+   }
+  ]
+ },
+ "announce_stamp": {
+  "pins": "10.3 RTNode's own announces",
+  "private_key": "587480bf92df49ba922f7678be16e2758484bde802892d74404b1f464ca981549f83e79e6b6a1b46c2fc7f6152fbbad5c326ce3a5f4f36e45db96413379fd106",
+  "identity_hash": "672393f280acb5aa281348179273f522",
+  "made_worth": 25.0,
+  "required": 23.5,
+  "destinations": [
+   {
+    "destination": "rnstransport.probe",
+    "destination_hash": "17f5b622858bf5ccbe786a4667f01bbb",
+    "name_hash": "fd68805f2ea383c8d6f6",
+    "material": "17f5b622858bf5ccbe786a4667f01bbbb7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca2767756fd68805f2ea383c8d6f6",
+    "stamp": "7f4c9d3913d00000000000c84b78",
+    "product": "0000002638c0b74ca79085f7c79aeb6483a103d56330605583b4ffe8b07236a3",
+    "candidates_tried": 13126521,
+    "extension": "c1007f4c9d3913d00000000000c84b780000",
+    "packets": [
+     {
+      "case": "announce",
+      "path_response": false,
+      "raw": "010017f5b622858bf5ccbe786a4667f01bbb00b7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca2767756fd68805f2ea383c8d6f61c4228f3c2006ab13b8148d61a1b4617f6b9afa5d4eb21a9faa67fa36d79dd840bde83c9811d1cf7352a51a0ff114c660ca81315ddbd1de1f7ac83357d4c9210da85c85c624255665808c1007f4c9d3913d00000000000c84b780000",
+      "app_data_given": "",
+      "stock_1_6_2_takes_it": true
+     },
+     {
+      "case": "path-response",
+      "path_response": true,
+      "raw": "010017f5b622858bf5ccbe786a4667f01bbb0bb7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca2767756fd68805f2ea383c8d6f61f1a8334d4006ab13b82ce0f9e206505d9f0bc0f36e9ca3bc18fbb2a47429621102faf071596378a1dad38d7bb1d299983759cd4233d0c80d4cbfa846084c189cb79dc5505d60d94fc02c1007f4c9d3913d00000000000c84b780000",
+      "app_data_given": "",
+      "stock_1_6_2_takes_it": true
+     },
+     {
+      "case": "unstamped",
+      "path_response": false,
+      "raw": "010017f5b622858bf5ccbe786a4667f01bbb00b7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca2767756fd68805f2ea383c8d6f60d7cff9c85006ab13b83e265d882e28b5aabd05cea8f3a0aa4cb480f386f2457ff6443ad3700dc0321d5757c8264089e2dbbed86a9d392e83282da04f654c667c91ddb47919bb58e5f05",
+      "app_data_given": "",
+      "stock_1_6_2_takes_it": false
+     }
+    ]
+   },
+   {
+    "destination": "rnstransport.discovery.interface",
+    "destination_hash": "005fea03fad3b91aaf89480da6a715db",
+    "name_hash": "55aa39e85c3e045e9cb1",
+    "material": "005fea03fad3b91aaf89480da6a715dbb7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca276775655aa39e85c3e045e9cb1",
+    "stamp": "6471804765320000000002fdaa7e",
+    "product": "00000043568158c7a76090841ffd5d08649ad6a870b6f2933fa12c37fb434f04",
+    "candidates_tried": 50178687,
+    "extension": "c1006471804765320000000002fdaa7e0000",
+    "packets": [
+     {
+      "case": "announce",
+      "path_response": false,
+      "raw": "0100005fea03fad3b91aaf89480da6a715db00b7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca276775655aa39e85c3e045e9cb1273340306c006ab13b84d242864ca95bd18e889abc3f19a30b3000cf09c7112c23ea3cb1d579f53df0831d745b6d38f3078c26b83d9ad76f5bb09a0531987b88e486c03b9e1f6a78c30c0013141eff768529a710489b25845f1f128bdec5e37cb61714cad1d06e9f585d9ddd01622d7544d0d1c2e509d11b28485c01de156384d1279afe7bb6912f1ffd887fa40053266be76ac1006471804765320000000002fdaa7e0000",
+      "app_data_given": "0013141eff768529a710489b25845f1f128bdec5e37cb61714cad1d06e9f585d9ddd01622d7544d0d1c2e509d11b28485c01de156384d1279afe7bb6912f1ffd887fa40053266be76a",
+      "stock_1_6_2_takes_it": true
+     },
+     {
+      "case": "unstamped",
+      "path_response": false,
+      "raw": "0100005fea03fad3b91aaf89480da6a715db00b7ab5224a12ad293f167db94a9d71238a5c46dcbbbb63d91be8a74f56b1897718c0a68e7b14bb1dff43fc8a758caf55d8fb85dd6951c2d7c9b062d1ca276775655aa39e85c3e045e9cb199a0159a9b006ab13b8571df45c8fa828c15b5b8b57339a066fdebe5315a4ecd5611a833b7f01ae35f7c2d5822662da3298c74b03094c3130229c87258241821bf84915cb2a81800990e0013141eff768529a710489b25845f1f128bdec5e37cb61714cad1d06e9f585d9ddd01622d7544d0d1c2e509d11b28485c01de156384d1279afe7bb6912f1ffd887fa40053266be76a",
+      "app_data_given": "0013141eff768529a710489b25845f1f128bdec5e37cb61714cad1d06e9f585d9ddd01622d7544d0d1c2e509d11b28485c01de156384d1279afe7bb6912f1ffd887fa40053266be76a",
+      "stock_1_6_2_takes_it": false
+     }
+    ]
+   }
+  ]
+ }
+}
