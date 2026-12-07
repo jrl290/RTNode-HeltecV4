@@ -713,6 +713,11 @@
           `Pick a newer version, or tick "Use the standard V4 build instead".`
         );
       }
+      if (!assetAvailable(ver, fw.updateName) && !assetAvailable(ver, fw.fullName)) {
+        throw new Error(
+          `${RELEASE_CHANNEL} release ${ver} has no build for the ${fw.label}. Pick an earlier version.`
+        );
+      }
       if (!assetAvailable(ver, assetName)) {
         const other = currentIsUpdate ? 'Full install' : 'Update firmware';
         throw new Error(
